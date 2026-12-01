@@ -12,7 +12,8 @@ apply. No React, browser runtime, or downloaded assets are needed.
 
 - A persistent status-bar item opens Start/Stop, Settings, Check Controller,
   Install Mapping, and Quit actions. The first menu row states actual process
-  status. No automatic bridge startup or forced restart.
+  status. The bridge does not start automatically when the app opens. After an
+  unexpected bridge exit, it may retry up to three times in the same session.
 - Settings has Bridge, Screens, Jog, LEDs, Palette, and Diagnostics tabs. Status and Save/Apply
   actions remain fixed; each tab body owns one vertical scroll region.
 - Bridge settings expose the actual CLI profile, bounded/continuous duration,
@@ -68,7 +69,12 @@ apply. No React, browser runtime, or downloaded assets are needed.
   produce a visible error, not silently reset user configuration.
 - Diagnostics contains the bundled release version and build number, a bounded
   selectable log, exact launch arguments, and an opt-in timestamped motor
-  trace file for jog-bend, position, and playback-gate events.
+  trace file for jog-bend, position, and playback-gate events. The S4 menu and
+  Diagnostics link to the automatically saved bridge run logs in Finder. An
+  unexpected exit shows Restarting bridge while an attempt is pending, with a
+  separate link to the failed run when saved. Stop cancels pending recovery.
+  Layout: the fixed Settings header puts a plain-text restart counter next to
+  Start/Stop; the tab body remains the only scrolling region.
 
 ## Tokens and primitives
 
@@ -87,7 +93,9 @@ apply. No React, browser runtime, or downloaded assets are needed.
 - State is communicated in text and an SF Symbol, not color alone.
 - Status menu uses a green SF Symbol while the bridge is running normally,
   red when requested screens are blocked/failed, and a template
-  SF Symbol in other states that follows light/dark menu-bar appearance.
+  SF Symbol in other states that follows light/dark menu-bar appearance. A
+  yellow waveform indicates a session error, including after successful
+  recovery. Manual Start bridge clears it and resets the count.
   The S4 label and accessible process-state description remain present.
   State text distinguishes "Bridge running" from "Screens blocked"; turning
   screens off removes screen-related red attention. A blocked menu exposes

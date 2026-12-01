@@ -358,10 +358,31 @@ being beta tested, not included in the published download. See the
 [workflow and limits](../docs/user-guide.md#testing-motorized-playback).
 Testing controls are not a final end-user settings contract.
 
-**Stop bridge** and **Quit S4 MK3 Bridge** send the bridge its normal Ctrl-C
-signal and wait for it to exit. Quitting the settings window does not stop it.
-Diagnostics shows the actual launch arguments, exit status, and a bounded log.
-Raw/debug logging is intended for troubleshooting rather than normal DJ use.
+**Stop bridge** and **Quit S4 MK3 Bridge** ask the bridge to stop and wait for
+it to exit. Closing the Settings window does not stop it. In current source
+builds, if the bridge stops unexpectedly, the app waits briefly and tries
+to reconnect up to three times in the session. The S4 icon turns yellow and
+stays yellow even if the bridge recovers. **Auto restarts** beside Start/Stop
+shows the number of attempts. **Stop** or **Quit** cancels a pending restart.
+If the app reports **No S4 MK3 found**, it skips any remaining retries.
+Connect USB and the S4 power adapter, then choose **Start bridge**.
+If all attempts fail for another reason, choose **Start bridge** to begin a fresh session without
+quitting Djay. This resets the warning and the restart count; it does not
+delete the failed run logs.
+
+Current source builds automatically save each bridge run and controller check
+under `~/Library/Application Support/S4 MK3 Bridge/bridge-logs/`. Select
+**Show last failed run in Finder** from the S4 menu to find the failure from
+before a retry. Use **Show bridge logs in Finder** for the full folder, including
+runs from before you quit the app. Each run folder has a timestamped
+`session.log` with the launch arguments, mode, versions, errors and exit result.
+`bridge.log` holds recent standard output and errors; `bridge.previous.log`,
+when present, holds the preceding segment. The app keeps up to 10 run folders
+and two 4 MiB output segments per run. Share the failed run folder after
+checking it for private information (paths, raw reports, or other debug data).
+Live platter samples are separate and still require opting into motor
+diagnostic capture. Raw/debug logging is intended for troubleshooting.
+
 Continuous mode permits an idle controller and stops cleanly without requiring
 input activity. A fixed-duration run retains the CLI probe's activity checks.
 

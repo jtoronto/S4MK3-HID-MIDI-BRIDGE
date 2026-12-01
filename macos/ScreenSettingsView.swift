@@ -33,7 +33,7 @@ struct ScreenSettingsView: View {
                             get: { screens.preferences.enabled },
                             set: { controller.setScreensEnabled($0) }
                         ))
-                        .disabled(screens.busy || controller.state == .stopping)
+                        .disabled(screens.busy || controller.state == .stopping || controller.state == .recovering)
                         Label(screens.state.rawValue, systemImage: screens.needsAttention ? "exclamationmark.triangle" : "display.2")
                             .foregroundColor(screens.needsAttention ? .red : .secondary)
                         Text("HOTCUE and SAMPLES show jump, loop, key and tempo range. STEMS and MUTE show the mute/solo legend. Full-controller profile only.")
@@ -76,7 +76,7 @@ struct ScreenSettingsView: View {
                                     || (screens.preferences.enabled && screens.driverRunning == true))
                             Button("Stop NI driver") { controller.stopNIDriver() }
                                 .disabled(screens.preferences.enabled && screens.driverRunning == false)
-                        }.disabled(screens.busy)
+                        }.disabled(screens.busy || controller.state == .recovering)
                         Text("If the bridge is running, restarting the NI driver first offers to stop the bridge and release the screens. Recovery remains available with screen support off.")
                             .font(.caption).foregroundColor(.secondary)
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)

@@ -15,7 +15,7 @@ let package = Package(
                 "ScreenSupport.swift", "ScreenSupport+Control.swift", "ScreenSettingsView.swift",
                 "BridgeController+Screens.swift", "ScreenPrompts.swift", "NIHardwareAgent.swift",
                 "NIHardwareAgentNative.swift", "BridgeStatusMenu.swift", "TTResponseCurveView.swift",
-                "JogSettingsView.swift"
+                "JogSettingsView.swift", "BridgeRunLog.swift"
             ]
         ),
         .testTarget(name: "S4BridgeTests", dependencies: ["S4Bridge"], path: "Tests")

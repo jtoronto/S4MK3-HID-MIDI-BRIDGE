@@ -428,6 +428,7 @@ enum BridgeState: String {
     case running = "Running"
     case stopping = "Stopping"
     case checking = "Checking controller"
+    case recovering = "Restarting bridge"
     case failed = "Failed"
 }
 
@@ -541,6 +542,13 @@ final class BridgeController: ObservableObject {
     @Published private(set) var isCapturingMotorDiagnostic = false
     @Published private(set) var message = ""
     @Published private(set) var errorMessage = ""
+    @Published private(set) var runLogWarning: String?
+    private(set) var failedRunLogURL: URL?
+    private(set) var bridgeFailureTitle: String?
+    private(set) var automaticRestarts = 0
+    private(set) var sessionHadFailure = false
+    static let restartLimit = 3
+    var restartCountLabel: String { "Auto restarts: \(automaticRestarts)/\(Self.restartLimit)" }
     @Published private(set) var requiresReset = false
     @Published private(set) var isExporting = false
 
@@ -560,6 +568,16 @@ final class BridgeController: ObservableObject {
     private var activeLogLevel: String?
     private var activeProfile: BridgeProfile?
     private var activeMode: BridgeMode?
+    private var activeRunLog: BridgeRunLog?
+    private var activeReachedRunning = false
+    private var activeAllowsTimedExit = false
+    private var activeManagedFailure = false
+    private(set) var controllerMissing = false
+    private nonisolated static let controllerMissingDetail =
+        "no S4 MK3 found; connect USB and the S4 power adapter, then run the probe again"
+    private nonisolated static let controllerMissingError = "Error: \(controllerMissingDetail)"
+    private var activeSettings: RunPreferences?
+    private var recoveryTask: Task<Void, Never>?
     private var stopDeadline: DispatchWorkItem?
     private var isDiagnostic = false
     private var stopRequested = false
@@ -569,9 +587,9 @@ final class BridgeController: ObservableObject {
     var screenConsent: () -> ScreenConsent = ScreenPrompts.confirmStop
     var confirmDriverRestore: () async -> Bool = { ScreenPrompts.confirmStopBridge() }
 
-    var isBusy: Bool { process != nil || screens.busy }
+    var isBusy: Bool { process != nil || screens.busy || recoveryTask != nil }
     var hasChildProcess: Bool { process != nil }
-    var canStop: Bool { process != nil && state != .stopping && !screens.busy }
+    var canStop: Bool { recoveryTask != nil || (process != nil && state != .stopping && !screens.busy) }
     var canStartMotorDiagnosticCapture: Bool {
         if process == nil { return run.profile == .full && run.logLevel == "debug" }
         return !isDiagnostic && activeProfile == .full && activeLogLevel == "debug"
@@ -584,6 +602,7 @@ final class BridgeController: ObservableObject {
     var motorDiagnosticDirectoryURL: URL {
         supportURL.appendingPathComponent("diagnostics", isDirectory: true)
     }
+    var bridgeLogsURL: URL { supportURL.appendingPathComponent("bridge-logs", isDirectory: true) }
     var executableURL: URL { resourceURL.appendingPathComponent("s4mk3-hid-midi-bridge") }
     var commandPreview: String {
         ([executableURL.path] + run.arguments(ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL, screens: screens.preferences.enabled, niTensionURL: niTensionURL))
@@ -756,6 +775,28 @@ final class BridgeController: ObservableObject {
     func report(_ error: Error) {
         errorMessage = error.localizedDescription
         appendLog("APP_ERROR: \(error.localizedDescription)")
+        recordRunEvent("APP_ERROR \(String(reflecting: error))")
+    }
+
+    private func recordRunEvent(_ event: String) {
+        do { try activeRunLog?.record(event) }
+        catch { reportRunLogError(error) }
+    }
+
+    private func reportRunLogError(_ error: Error) {
+        runLogWarning = "Bridge logs could not be fully saved: \(error.localizedDescription)"
+        appendLog("LOG_ERROR: \(String(reflecting: error))")
+    }
+
+    var savedFailureDirectory: URL? {
+        guard let failedRunLogURL, FileManager.default.fileExists(atPath: failedRunLogURL.path) else { return nil }
+        return failedRunLogURL
+    }
+
+    func revealBridgeLogs(_ directory: URL) {
+        if !NSWorkspace.shared.open(directory) {
+            report(AppError.invalid("Finder couldn’t open the bridge logs folder."))
+        }
     }
 
     func setNIJogTension(_ value: Int) {
@@ -773,18 +814,31 @@ final class BridgeController: ObservableObject {
         } catch { report(error) }
     }
 
-    func acceptNIStatus(_ line: String) {
-        guard activeMode == .ni, line.hasPrefix("S4_BRIDGE_STATUS "),
+    private func acceptManagedStatus(_ line: String) {
+        guard line.hasPrefix("S4_BRIDGE_STATUS "),
               let data = line.dropFirst("S4_BRIDGE_STATUS ".count).data(using: .utf8),
               let status = try? JSONDecoder().decode(NIManagedStatus.self, from: data),
-              status.version == 1, status.profile == "full", status.backend == "core-midi" else { return }
+              status.version == 1 else { return }
+        if status.state == "failed", status.error?.message == Self.controllerMissingDetail {
+            controllerMissing = true
+        }
+        guard activeMode == .ni, status.profile == "full", status.backend == "core-midi" else { return }
         if status.isReady && state == .starting {
+            activeReachedRunning = true
             state = .running
             // Include edits made after launch but before the service acquired the device.
             setNIJogTension(niJog.value)
-        } else if status.state == "failed", state != .stopping {
-            state = .failed
-            if let failure = status.error { errorMessage = "\(failure.stage): \(failure.message)" }
+        } else if status.state == "failed" {
+            activeManagedFailure = true
+            if let failure = status.error {
+                recordRunEvent("MANAGED_FAILURE stage=\(failure.stage) detail=\(String(reflecting: failure.message))")
+            }
+            if state != .stopping {
+                sessionHadFailure = true
+                bridgeFailureTitle = "Bridge error"
+                errorMessage = "The bridge reported an error. Waiting for it to exit."
+                state = .failed
+            }
         }
     }
 
@@ -811,7 +865,7 @@ final class BridgeController: ObservableObject {
     }
 
     func apply() {
-        guard !screens.busy else { return }
+        guard !screens.busy, recoveryTask == nil else { return }
         do {
             try save()
             message = "Preferences saved."
@@ -821,6 +875,10 @@ final class BridgeController: ObservableObject {
 
     func start() {
         guard !isBusy else { return }
+        automaticRestarts = 0
+        sessionHadFailure = false
+        controllerMissing = false
+        bridgeFailureTitle = nil
         do {
             try save()
         } catch {
@@ -828,69 +886,98 @@ final class BridgeController: ObservableObject {
             report(error)
             return
         }
-        state = .starting
-        if run.mode == .ni {
-            do {
-                try launch(arguments: run.arguments(
-                    ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL,
-                    niTensionURL: niTensionURL
-                ), diagnostic: false)
-            } catch {
-                state = .failed
-                report(error)
-            }
+        startBridge(settings: run)
+    }
+
+    private func startBridge(settings: RunPreferences, recovering: Bool = false) {
+        if settings.mode == .ni {
+            state = .starting
+            launch(arguments: settings.arguments(
+                ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL,
+                niTensionURL: niTensionURL
+            ), settings: settings, recovering: recovering)
+            if !hasChildProcess { finishFailedStart(settings: settings, recovering: recovering) }
             return
         }
         screens.beginOperation()
+        state = .starting
         Task { @MainActor in
             defer { finishScreenOperation() }
             do {
-                let enabled = try await screens.prepare(full: run.profile == .full, consent: screenConsent)
+                let enabled = try await screens.prepare(full: settings.profile == .full,
+                                                        recovering: recovering, consent: screenConsent)
                 guard let enabled, !quitRequested else {
                     try await screens.restoreOwnedDriver()
                     state = .stopped
                     return
                 }
-                screens.bridgeStarted(screens: enabled, full: run.profile == .full)
-                try launch(arguments: run.arguments(
+                screens.bridgeStarted(screens: enabled, full: settings.profile == .full)
+                launch(arguments: settings.arguments(
                     ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL, screens: enabled
-                ), diagnostic: false)
+                ), settings: settings, recovering: recovering)
+                if !hasChildProcess {
+                    await screens.bridgeExited(restarting: recovering && canRetry)
+                    finishFailedStart(settings: settings, recovering: recovering)
+                }
             } catch {
-                await screens.bridgeExited(restarting: false)
-                state = .failed
+                await screens.bridgeExited(restarting: recovering && canRetry)
                 report(error)
+                finishFailedStart(settings: settings, recovering: recovering)
             }
         }
     }
 
     func checkController() {
         guard !isBusy else { return }
-        do { try launch(arguments: ["--list"], diagnostic: true) }
-        catch {
-            state = .failed
-            report(error)
-        }
+        launch(arguments: ["--list"], settings: nil)
+        if !hasChildProcess { state = .failed }
     }
 
-    private func launch(arguments: [String], diagnostic: Bool) throws {
+    private func launch(arguments: [String], settings: RunPreferences?, recovering: Bool = false) {
+        let diagnostic = settings == nil
+        let preferences = settings ?? run
         let child = Process()
         let pipe = Pipe()
         let token = UUID()
+        runLogWarning = nil
+        bridgeFailureTitle = nil
+        isDiagnostic = diagnostic
+        activeSettings = settings
+        activeReachedRunning = false
+        activeAllowsTimedExit = settings?.mode == .direct && preferences.limitDuration
+        activeManagedFailure = false
+        controllerMissing = false
+        let version = Bundle.main.object(forInfoDictionaryKey: "S4BridgeReleaseVersion") as? String ?? "unknown"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        let mode = settings?.mode.rawValue ?? "controller-check"
+        let details = "app=\(version) build=\(build) os=\(ProcessInfo.processInfo.operatingSystemVersionString)"
+            + " mode=\(mode) autoRestart=\(recovering ? automaticRestarts : 0)"
+            + " RUST_LOG=\(preferences.logLevel) argv=\(String(reflecting: [executableURL.path] + arguments))"
+        do {
+            let log = try BridgeRunLog(root: bridgeLogsURL, id: token, launchDetails: details)
+            activeRunLog = log
+            try BridgeRunLog.prune(in: bridgeLogsURL, keeping: log.directory)
+        } catch { reportRunLogError(error) }
         child.executableURL = executableURL
         child.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
-        environment["RUST_LOG"] = run.logLevel
+        environment["RUST_LOG"] = preferences.logLevel
+        if environment["RUST_BACKTRACE"] == nil { environment["RUST_BACKTRACE"] = "1" }
         child.environment = environment
-        let input = try screenControlInput(for: child, diagnostic: diagnostic)
+        let input: Pipe?
+        do { input = try screenControlInput(for: child, settings: settings) }
+        catch {
+            failedLaunch(error)
+            return
+        }
         launchID = token
         motorConfigReceipt = nil
         writeMotorDiagnosticLines(["# S4_MOTOR_CONFIG launchID=\(token.uuidString) pending"])
-        activeLogLevel = run.logLevel
-        activeProfile = run.profile
-        activeMode = diagnostic ? nil : run.mode
+        activeLogLevel = preferences.logLevel
+        activeProfile = settings?.profile
+        activeMode = settings?.mode
         child.standardOutput = pipe.fileHandleForWriting
         child.standardError = pipe.fileHandleForWriting
-        isDiagnostic = diagnostic
         stopRequested = false
         restartRequested = false
         errorMessage = ""
@@ -899,7 +986,7 @@ final class BridgeController: ObservableObject {
         process = child
         state = diagnostic ? .checking : .starting
         let output = OutputBuffer()
-        let reader = readOutput(pipe: pipe, output: output, token: token)
+        let reader = readOutput(pipe: pipe, output: output, token: token, log: activeRunLog)
         child.terminationHandler = { [weak self] completed in
             Task { @MainActor in
                 await reader.value
@@ -910,28 +997,94 @@ final class BridgeController: ObservableObject {
         appendLog("LAUNCH: \(arguments.joined(separator: " "))")
         do {
             try child.run()
-            try input?.fileHandleForReading.close()
-            try pipe.fileHandleForWriting.close()
-            if !diagnostic && activeMode != .ni { state = .running }
         } catch {
-            if child.isRunning {
-                report(error)
-                stop()
-                return
-            }
             child.terminationHandler = nil
-            if !child.isRunning {
-                process = nil
-                activeLogLevel = nil
-                activeProfile = nil
-                activeMode = nil
-                livePlatter.state.reset()
-                closeScreenInput()
-                try input?.fileHandleForReading.close()
-                try pipe.fileHandleForWriting.close()
-            }
-            throw error
+            process = nil
+            activeLogLevel = nil
+            activeProfile = nil
+            activeMode = nil
+            closeScreenInput()
+            closeParentHandle(input?.fileHandleForReading)
+            closeParentHandle(pipe.fileHandleForWriting)
+            failedLaunch(error)
+            return
         }
+        recordRunEvent("STARTED pid=\(child.processIdentifier)")
+        closeParentHandle(input?.fileHandleForReading)
+        closeParentHandle(pipe.fileHandleForWriting)
+        if !diagnostic && activeMode != .ni {
+            activeReachedRunning = true
+            state = .running
+        }
+    }
+
+    private func closeParentHandle(_ handle: FileHandle?) {
+        do { try handle?.close() }
+        catch { report(error) }
+    }
+
+    private func failedLaunch(_ error: Error) {
+        recordRunEvent("LAUNCH_ERROR \(String(reflecting: error))")
+        appendLog("LAUNCH_ERROR: \(String(reflecting: error))")
+        failedRunLogURL = activeRunLog?.directory
+        activeRunLog = nil
+        publishBridgeFailure(duringStartup: true, mode: activeSettings?.mode)
+        activeSettings = nil
+    }
+
+    private var canRetry: Bool {
+        automaticRestarts < Self.restartLimit && !quitRequested
+    }
+
+    private func finishFailedStart(settings: RunPreferences, recovering: Bool) {
+        sessionHadFailure = true
+        if recovering && canRetry {
+            scheduleRecovery(settings: settings)
+        } else {
+            if recovering { showRestartLimit() }
+            state = .failed
+        }
+    }
+
+    private func scheduleRecovery(settings: RunPreferences) {
+        precondition(recoveryTask == nil)
+        errorMessage = ""
+        bridgeFailureTitle = nil
+        message = "The bridge stopped unexpectedly. Retrying automatically."
+        recoveryTask = Task { @MainActor [weak self] in
+            do {
+                repeat { try await Task.sleep(nanoseconds: 1_000_000_000) }
+                while self?.screens.busy == true
+            } catch { return }
+            guard let self, !Task.isCancelled, !self.quitRequested else { return }
+            self.recoveryTask = nil
+            self.automaticRestarts += 1
+            self.startBridge(settings: settings, recovering: true)
+        }
+        state = .recovering
+    }
+
+    private func showRestartLimit() {
+        guard automaticRestarts == Self.restartLimit else { return }
+        bridgeFailureTitle = "Automatic restarts exhausted"
+        errorMessage = "The bridge couldn’t stay running after \(Self.restartLimit) automatic restart attempts. Choose Start bridge to try again."
+    }
+
+    private func publishBridgeFailure(duringStartup: Bool, mode: BridgeMode?) {
+        let title: String
+        let action: String
+        if isDiagnostic {
+            title = "Controller check failed"
+            action = "Choose Check controller to try again."
+        } else if duringStartup {
+            title = mode == .ni ? "NI Bridge couldn’t start" : "Bridge couldn’t start"
+            action = "Choose Start bridge to try again."
+        } else {
+            title = "Bridge stopped unexpectedly"
+            action = "Choose Start bridge to reconnect."
+        }
+        bridgeFailureTitle = title
+        errorMessage = "\(title). \(action)"
     }
 
     private func flushProcessOutput(_ output: OutputBuffer, launchID token: UUID) {
@@ -959,12 +1112,27 @@ final class BridgeController: ObservableObject {
     }
 
     func stop(restart: Bool = false) {
+        if let recoveryTask {
+            guard !restart else { return }
+            recoveryTask.cancel()
+            self.recoveryTask = nil
+            screens.beginOperation()
+            state = .stopping
+            Task { @MainActor in
+                await screens.bridgeExited(restarting: false)
+                message = "Automatic restart canceled."
+                state = .stopped
+                finishScreenOperation()
+            }
+            return
+        }
         guard let child = process, state != .stopping else { return }
         restartRequested = restart
         stopRequested = true
+        guard child.isRunning else { return }
         state = .stopping
         livePlatter.state.reset()
-        guard child.isRunning else { return }
+        recordRunEvent("STOP_REQUEST restart=\(restart)")
         if activeMode == .ni {
             do {
                 guard let input = screenInput else { throw AppError.invalid("The bridge control connection is closed.") }
@@ -989,7 +1157,6 @@ final class BridgeController: ObservableObject {
         }
         if kill(child.processIdentifier, SIGINT) != 0 {
             restartRequested = false
-            stopRequested = false
             report(AppError.invalid("Could not send the bridge its stop signal: \(String(cString: strerror(errno)))."))
             state = .failed
             if quitRequested {
@@ -999,15 +1166,15 @@ final class BridgeController: ObservableObject {
         }
     }
 
-    private func screenControlInput(for child: Process, diagnostic: Bool) throws -> Pipe? {
-        let input = !diagnostic && (run.mode == .ni || run.profile == .full) ? Pipe() : nil
+    private func screenControlInput(for child: Process, settings: RunPreferences?) throws -> Pipe? {
+        let input = settings?.mode == .ni || settings?.profile == .full ? Pipe() : nil
         if let input {
             guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
                 throw AppError.invalid("Could not configure the screen control pipe.")
             }
             child.standardInput = input.fileHandleForReading
             screenInput = input.fileHandleForWriting
-            if run.mode == .direct { screens.sendCommand = { [weak self] generation, command in
+            if settings?.mode == .direct { screens.sendCommand = { [weak self] generation, command in
                 guard let writer = self?.screenInput else {
                     throw AppError.invalid("The bridge's screen control connection is closed.")
                 }
@@ -1019,12 +1186,9 @@ final class BridgeController: ObservableObject {
         return input
     }
 
-    private func readOutput(pipe: Pipe, output: OutputBuffer, token: UUID) -> Task<Void, Never> {
+    private func readOutput(pipe: Pipe, output: OutputBuffer, token: UUID, log: BridgeRunLog?) -> Task<Void, Never> {
         let deliver: @Sendable () -> Void = { [weak self] in
             DispatchQueue.main.async { self?.flushProcessOutput(output, launchID: token) }
-        }
-        let reportReadError: @Sendable (Error) -> Void = { [weak self] error in
-            DispatchQueue.main.async { self?.report(error) }
         }
         let screenStatus: @Sendable (String) -> Void = { [weak self] line in
             DispatchQueue.main.async {
@@ -1044,27 +1208,48 @@ final class BridgeController: ObservableObject {
                 self.acceptMotorConfigReceipt(line[...], launchID: token)
             }
         }
-        let managedStatus: @Sendable (String) -> Void = { [weak self] line in
-            DispatchQueue.main.async {
-                guard let self, self.launchID == token else { return }
-                self.acceptNIStatus(line)
-            }
-        }
-        return Task.detached {
+        return Task.detached { [weak self] in
+            var diskOutput = log.map(BridgeRunLog.Output.init(run:))
             do {
                 for try await line in pipe.fileHandleForReading.bytes.lines {
                     if line.hasPrefix(PlatterStatusSnapshot.prefix) {
                         platterStatus(line)
                         continue
                     }
+                    do { try diskOutput?.append(line) }
+                    catch {
+                        diskOutput = nil
+                        await self?.outputLogFailed(error, launchID: token)
+                    }
                     if line.hasPrefix("S4_SCREEN_STATUS ") { screenStatus(line) }
-                    if line.hasPrefix("S4_BRIDGE_STATUS ") { managedStatus(line) }
+                    if line.hasPrefix("S4_BRIDGE_STATUS ") || line == Self.controllerMissingError {
+                        await self?.acceptProcessFailureOutput(line, launchID: token)
+                    }
                     if line.hasPrefix("S4_MOTOR_CONFIG ") { motorConfigReceipt(line) }
                     if output.append(line) { deliver() }
                 }
                 try pipe.fileHandleForReading.close()
-            } catch { reportReadError(error) }
+            } catch { await self?.outputReadFailed(error, launchID: token) }
         }
+    }
+
+    private func acceptProcessFailureOutput(_ line: String, launchID token: UUID) {
+        guard launchID == token else { return }
+        if line == Self.controllerMissingError {
+            controllerMissing = true
+        } else {
+            acceptManagedStatus(line)
+        }
+    }
+
+    private func outputLogFailed(_ error: Error, launchID token: UUID) {
+        guard launchID == token else { return }
+        reportRunLogError(error)
+    }
+
+    private func outputReadFailed(_ error: Error, launchID token: UUID) {
+        guard launchID == token else { return }
+        report(error)
     }
 
     private func closeScreenInput() {
@@ -1080,10 +1265,27 @@ final class BridgeController: ObservableObject {
 
     private func completed(_ child: Process) async {
         guard process === child else { return }
-        let normalStop = state != .failed && (child.terminationStatus == 0 ||
-            (stopRequested && child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGINT))
+        let signalled = child.terminationReason == .uncaughtSignal
+        let normalStop = !controllerMissing && !activeManagedFailure && state != .failed && (
+            (!signalled && child.terminationStatus == 0 && (stopRequested || isDiagnostic || activeAllowsTimedExit)) ||
+            (stopRequested && signalled && child.terminationStatus == SIGINT)
+        )
         let restart = restartRequested && normalStop
         let wasDiagnostic = isDiagnostic
+        let settings = activeSettings
+        let retry = canRetry && !normalStop && !controllerMissing && !stopRequested && !screens.restoreAfterExit
+            ? settings : nil
+        if !normalStop && !wasDiagnostic { sessionHadFailure = true }
+        recordRunEvent("EXIT pid=\(child.processIdentifier) reason=\(signalled ? "signal" : "exit")"
+            + " status=\(child.terminationStatus) ready=\(activeReachedRunning)"
+            + " stopRequested=\(stopRequested) expected=\(normalStop)")
+        if controllerMissing {
+            recordRunEvent("AUTO_RESTART_SKIPPED reason=controller_missing")
+        } else if retry != nil {
+            recordRunEvent("AUTO_RESTART_QUEUED attempt=\(automaticRestarts + 1) limit=\(Self.restartLimit)")
+        }
+        appendLog("EXIT: \(child.terminationStatus)")
+        if !normalStop { failedRunLogURL = activeRunLog?.directory }
         stopDeadline?.cancel()
         stopDeadline = nil
         process = nil
@@ -1091,32 +1293,47 @@ final class BridgeController: ObservableObject {
         activeProfile = nil
         let wasNI = activeMode == .ni
         activeMode = nil
+        activeSettings = nil
         livePlatter.state.reset()
         closeScreenInput()
         restartRequested = false
         screens.beginOperation()
         if (!wasDiagnostic && !wasNI) || screens.restoreAfterExit {
-            await screens.bridgeExited(restarting: restart && !quitRequested)
+            await screens.bridgeExited(restarting: (restart || retry != nil) && !quitRequested && !screens.restoreAfterExit)
         }
         screens.endOperation()
-        state = normalStop ? .stopped : .failed
-        appendLog("EXIT: \(child.terminationStatus)")
-        if !normalStop && errorMessage.isEmpty {
-            errorMessage = "Bridge exited with status \(child.terminationStatus). See Diagnostics for the error."
+        activeRunLog = nil
+        if !normalStop {
+            if let retry, !quitRequested {
+                scheduleRecovery(settings: retry)
+                return
+            }
+            if controllerMissing {
+                bridgeFailureTitle = "No S4 MK3 found"
+                errorMessage = Self.controllerMissingError
+            } else {
+                publishBridgeFailure(duringStartup: !activeReachedRunning, mode: settings?.mode)
+                if !wasDiagnostic && !stopRequested && !quitRequested { showRestartLimit() }
+            }
         } else if wasDiagnostic {
             message = "Controller check complete. See Diagnostics for USB results."
         } else {
             message = "Bridge stopped."
         }
-        if quitRequested && !screens.busy {
-            stopMotorDiagnosticCapture()
-            replyToQuit(true)
-        } else if restart {
-            start()
+        state = normalStop ? .stopped : .failed
+        if quitRequested {
+            if !screens.busy {
+                stopMotorDiagnosticCapture()
+                replyToQuit(true)
+            }
+        } else if restart && !quitRequested {
+            startBridge(settings: run)
         }
     }
 
     func prepareToQuit() -> NSApplication.TerminateReply {
+        recoveryTask?.cancel()
+        recoveryTask = nil
         guard isBusy || (screens.preferences.restorePending && screens.preferences.restoreNIOnStop) else {
             stopMotorDiagnosticCapture()
             return .terminateNow
@@ -1424,6 +1641,9 @@ struct BridgeSettingsView: View {
                     Text(controller.state.rawValue).foregroundColor(.secondary)
                 }
                 Spacer()
+                Text(controller.restartCountLabel)
+                    .font(.callout.monospacedDigit())
+                    .foregroundColor(.secondary)
                 Button("Start bridge") { controller.start() }
                     .disabled(controller.isBusy || controller.requiresReset)
                 Button("Stop") { controller.stop() }.disabled(!controller.canStop)
@@ -1453,7 +1673,8 @@ struct BridgeSettingsView: View {
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Reset preferences…") { confirmReset() }
                 Button(controller.isBusy ? "Save and restart" : "Save preferences") { controller.apply() }
-                    .disabled(controller.state == .stopping || controller.state == .checking || controller.screens.busy)
+                    .disabled(controller.state == .stopping || controller.state == .checking
+                        || controller.state == .recovering || controller.screens.busy)
                     .keyboardShortcut("s", modifiers: .command)
             }.padding(.horizontal, 20).padding(.bottom, 16)
         }
@@ -1638,13 +1859,18 @@ struct BridgeSettingsView: View {
                     Button("Show file") { controller.revealMotorDiagnostic() }
                 }
                 Spacer()
+                Button("Show bridge logs in Finder") { controller.revealBridgeLogs(controller.bridgeLogsURL) }
+                    .disabled(!FileManager.default.fileExists(atPath: controller.bridgeLogsURL.path))
                 Button("Copy log") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(controller.log, forType: .string)
                 }
             }
-            Text("Use the Full profile and select Debug before starting or restarting the bridge. Start capture before the test; timestamped TT-state, relative jog-bend, motor-position, and playback-mode events are saved under Application Support/S4 MK3 Bridge/diagnostics. Logs are bounded to the most recent 60,000 characters.")
+            Text("Bridge run logs are saved automatically. This view shows the last 60,000 characters. For a detailed motor trace, use the Full profile, select Debug, and start capture before the test.")
                 .font(.caption).foregroundColor(.secondary)
+            if let warning = controller.runLogWarning {
+                Text(warning).font(.caption).foregroundColor(.red).textSelection(.enabled)
+            }
             if let motorDiagnosticURL = controller.motorDiagnosticURL {
                 Text(motorDiagnosticURL.path)
                     .font(.system(.caption, design: .monospaced))
@@ -1785,11 +2011,12 @@ private struct IncrementalBridgeLogView: NSViewRepresentable {
 }
 
 @MainActor
-func bridgeStatusImage(for state: BridgeState, screenAttention: Bool = false) -> NSImage? {
+func bridgeStatusImage(for state: BridgeState, screenAttention: Bool = false,
+                       sessionHadFailure: Bool = false) -> NSImage? {
     let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "S4 MK3 Bridge")
-    if state == .running {
+    if sessionHadFailure || state == .running {
         return image?.withSymbolConfiguration(NSImage.SymbolConfiguration(
-            paletteColors: [screenAttention ? .systemRed : .systemGreen]
+            paletteColors: [sessionHadFailure ? .systemYellow : (screenAttention ? .systemRed : .systemGreen)]
         ))
     }
     image?.isTemplate = true
@@ -1839,8 +2066,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func updateMenu(_ state: BridgeState) {
         statusItem?.menu = bridgeStatusMenu(controller: controller, state: state, target: self)
-        statusItem?.button?.image = bridgeStatusImage(for: state, screenAttention: controller?.run.mode != .ni && controller?.screens.needsAttention == true)
-        statusItem?.button?.setAccessibilityLabel("S4 MK3 Bridge, \(state.rawValue), \(controller?.screens.state.rawValue ?? "")")
+        let hadFailure = controller?.sessionHadFailure == true
+        statusItem?.button?.image = bridgeStatusImage(for: state,
+            screenAttention: controller?.run.mode != .ni && controller?.screens.needsAttention == true,
+            sessionHadFailure: hadFailure)
+        let status = "S4 MK3 Bridge, \(state.rawValue), \(controller?.screens.state.rawValue ?? "")"
+        let recovery = hadFailure ? ", session had an error, \(controller?.restartCountLabel ?? "")" : ""
+        statusItem?.button?.setAccessibilityLabel(status + recovery)
     }
 
     @objc func start() { controller?.start() }
@@ -1862,6 +2094,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     @objc func stop() { controller?.stop() }
     @objc func checkController() { controller?.checkController() }
+    @objc func showBridgeLogs() {
+        guard let controller else { return }
+        controller.revealBridgeLogs(controller.bridgeLogsURL)
+    }
+    @objc func showFailedRunLog() {
+        guard let controller, let directory = controller.savedFailureDirectory else { return }
+        controller.revealBridgeLogs(directory)
+    }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func installMapping() {
         NSApp.activate(ignoringOtherApps: true)

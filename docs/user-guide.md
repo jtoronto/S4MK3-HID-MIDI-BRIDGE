@@ -749,7 +749,8 @@ Saved settings survive app updates. On macOS preferences are under
 | Preview stays playing | Stop Preview with the mouse to resynchronize the held workflow |
 | Screens show logos, stay dark, or status is red | Check mode and screen status. On macOS Direct HID use the Screens handover controls; on Windows NI Bridge keep NIHardwareService running and check Diagnostics |
 | Return to Traktor after a macOS Direct HID crash | Use Restart Native Instruments screen driver; accept Stop bridge & restore NI driver if prompted |
-| USB was disconnected | Reconnect and explicitly start the bridge again |
+| macOS: bridge stopped unexpectedly | If the S4 menu says **Restarting bridge**, let it retry or choose **Stop bridge** to cancel. If it doesn’t recover, choose **Start bridge**. In builds with automatic recovery, a yellow S4 icon means there was an error this session; Settings shows the restart count beside Start/Stop. Use **Show last failed run in Finder** to find the log |
+| USB was disconnected or the S4 MK3 was not found | Connect USB and the S4 power adapter, then choose **Start bridge**. On macOS, a **No S4 MK3 found** error skips automatic retries |
 | Windows: Basic Loopback unavailable | Close MIDI apps and follow the Microsoft Preview 14 steps in [Windows setup](#windows-setup); reopen the bridge and check again |
 | Windows: missing lights or feedback after Start | Wait for **Bridge: ready**, then fully quit and reopen Djay. Check that the Windows mapping for **S4 MK3 Bridge BLOOP** is selected |
 | Windows: NI screens unavailable | Select NI Bridge while stopped, leave NIHardwareService running, then check **Screens: active**, the displays and Diagnostics. Direct HID has no screens on Windows. Do not stop the service or replace its display driver to bypass a failure |
@@ -757,7 +758,10 @@ Saved settings survive app updates. On macOS preferences are under
 | Windows: **NI recovery pending** | Use **Review NI recovery** in the tray and retain the error details. Do not clear the saved state or change the NI service to bypass it |
 
 Brief input gaps suspend tension until fresh movement arrives. If the bridge
-stops with an error, keep the Diagnostics log and report the exact message.
+stops with an error, keep the diagnostics and report what was happening on
+the controller when it stopped. On macOS builds with automatic logging,
+**Show bridge logs in Finder** also finds earlier runs after you quit and reopen
+the app. Review logs for private information before sharing them.
 
 If Djay shows a key but the latest S4 build shows `?`, retain the track and
 record the deck, title and Djay key before restarting. For a report, also

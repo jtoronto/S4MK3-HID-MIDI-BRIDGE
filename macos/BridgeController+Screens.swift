@@ -2,7 +2,7 @@ import Foundation
 
 extension BridgeController {
     func setScreensEnabled(_ enabled: Bool) {
-        guard !screens.busy && state != .stopping else { return }
+        guard !screens.busy && state != .stopping && state != .recovering else { return }
         screens.beginOperation()
         Task { @MainActor in
             defer { finishScreenOperation() }
@@ -38,7 +38,7 @@ extension BridgeController {
     }
 
     func stopNIDriver() {
-        guard !screens.busy else { return }
+        guard !screens.busy && state != .recovering else { return }
         screens.beginOperation()
         Task { @MainActor in
             defer { finishScreenOperation() }
@@ -58,14 +58,14 @@ extension BridgeController {
     }
 
     func restartNIDriver() {
-        guard !screens.busy && state != .stopping else { return }
+        guard !screens.busy && state != .stopping && state != .recovering else { return }
         let needsConfirmation = hasChildProcess
         screens.beginOperation()
         Task { @MainActor in
             defer { finishScreenOperation() }
             if needsConfirmation {
                 guard await confirmDriverRestore() else { return }
-                if hasChildProcess {
+                if hasChildProcess || state == .recovering {
                     screens.restoreAfterExit = true
                     stop()
                     return

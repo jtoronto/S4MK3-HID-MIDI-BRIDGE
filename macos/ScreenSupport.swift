@@ -81,7 +81,7 @@ final class ScreenSupport: ObservableObject {
         } catch { fail(error) }
     }
 
-    func prepare(full: Bool, consent: () -> ScreenConsent) async throws -> Bool? {
+    func prepare(full: Bool, recovering: Bool = false, consent: () -> ScreenConsent) async throws -> Bool? {
         guard full && preferences.enabled else {
             state = .off
             return false
@@ -91,6 +91,10 @@ final class ScreenSupport: ObservableObject {
         guard running else {
             state = .pending
             return true
+        }
+        if recovering {
+            state = .blocked
+            return false
         }
         let choice = preferences.automaticallyStopNI ? .allow(remember: false) : consent()
         switch choice {

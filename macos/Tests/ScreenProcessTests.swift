@@ -112,6 +112,7 @@ final class ScreenProcessTests: XCTestCase {
         let model = try BridgeController(resourceURL: fixture, supportURL: fixture.appendingPathComponent("support"), agent: agent)
         try model.screens.changePreferences { $0.automaticallyStopNI = true }
         let active = expectation(description: "active screens before child exit")
+        let recovering = expectation(description: "unexpected exit queues automatic restart")
         let restoring = expectation(description: "single NI restoration requested")
         let quit = expectation(description: "quit waits for both cleanup transactions")
         var releaseRestore: CheckedContinuation<Void, Never>?
@@ -128,20 +129,25 @@ final class ScreenProcessTests: XCTestCase {
         }
         let observation = model.screens.$state.combineLatest(model.screens.$busy)
             .filter { $0 == .active && !$1 }.prefix(1).sink { _ in active.fulfill() }
+        let recovery = model.$state.filter { $0 == .recovering }.prefix(1).sink { _ in recovering.fulfill() }
         model.start()
         await fulfillment(of: [active], timeout: 10)
         // When OFF instead causes child exit while a separate live-disable task is waiting.
         model.setScreensEnabled(false)
+        await fulfillment(of: [recovering], timeout: 10)
+        // Quit cancels the pending restart and still restores the driver this host owns.
+        XCTAssertEqual(agent.restores, 0)
+        XCTAssertEqual(model.prepareToQuit(), .terminateLater)
         await fulfillment(of: [restoring], timeout: 10)
         // Then there is one shared native launch, and Quit cannot bypass ongoing cleanup.
         XCTAssertTrue(model.isBusy)
         XCTAssertEqual(agent.restores, 1)
-        XCTAssertEqual(model.prepareToQuit(), .terminateLater)
         releaseRestore?.resume()
         await fulfillment(of: [quit], timeout: 10)
         XCTAssertFalse(model.isBusy)
         XCTAssertFalse(model.screens.preferences.restorePending)
-        withExtendedLifetime(observation) {}
+        XCTAssertEqual(model.automaticRestarts, 0)
+        withExtendedLifetime((observation, recovery)) {}
         agent.restoreAction = nil
     }
 
