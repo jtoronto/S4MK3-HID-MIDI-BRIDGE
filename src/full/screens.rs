@@ -136,6 +136,7 @@ pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page;
                     jump: feedback.info.jump_size(deck),
                     loop_active: feedback.notes[deck][6].map(|value| value != 0),
                     loop_size: feedback.info.active_loop_size(deck),
+                    inactive_loop_size: feedback.info.selected_loop_size(deck),
                     key: feedback.info.key_raw[deck].and_then(key::label),
                     tempo_range: feedback.info.tempo_range,
                     tempo_pickup: translator.tempo_gesture[side].warning(),
@@ -184,7 +185,7 @@ pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page;
     })
 }
 
-pub fn write_previews(path: &std::path::Path) -> anyhow::Result<()> {
+pub fn write_previews(path: &std::path::Path, djay6: bool) -> anyhow::Result<()> {
     use s4mk3_hid_midi_bridge::screens::{Frame, page};
     std::fs::create_dir_all(path)?;
     let mut frame = Frame::default();
@@ -260,6 +261,9 @@ pub fn write_previews(path: &std::path::Path) -> anyhow::Result<()> {
         frame.write_ppm(&path.join(format!("{name}.ppm")))?;
     }
     write_info_previews(path, &mut frame)?;
+    if djay6 {
+        write_djay6_info_previews(path, &mut frame)?;
+    }
     write_stem_fx_previews(path, &mut frame)?;
     write_tempo_pickup_previews(path, &mut frame)?;
     write_fx_previews(path, &mut frame)?;
@@ -474,6 +478,39 @@ fn write_info_previews(
     Ok(())
 }
 
+fn write_djay6_info_previews(
+    path: &std::path::Path,
+    frame: &mut s4mk3_hid_midi_bridge::screens::Frame,
+) -> anyhow::Result<()> {
+    use s4mk3_hid_midi_bridge::screens::page;
+    for (name, jump, selected, active) in [
+        ("djay6-128-inactive-unknown", 114, None, false),
+        ("djay6-phrase-inactive-8", 115, Some("8"), false),
+        ("djay6-loop-size-active-4", 116, Some("8"), true),
+    ] {
+        let translator = Translator::default();
+        let mut feedback = FeedbackState::default();
+        feedback.info.set_selected_loop_size(0, selected);
+        for (status, number, value) in [
+            (0xb0, jump, 127),
+            (0x90, 6, if active { 127 } else { 0 }),
+            (0xb0, 97, 127),
+        ] {
+            feedback.apply(
+                super::feedback::Message {
+                    status,
+                    number,
+                    value,
+                },
+                std::time::Duration::ZERO,
+            );
+        }
+        page::render(&pages(&translator, &feedback)[0], frame);
+        frame.write_ppm(&path.join(format!("{name}.ppm")))?;
+    }
+    Ok(())
+}
+
 fn write_tempo_pickup_previews(
     path: &std::path::Path,
     frame: &mut s4mk3_hid_midi_bridge::screens::Frame,
@@ -505,3 +542,56 @@ fn write_tempo_pickup_previews(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod prototype_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn screen_uses_selected_inactive_size_and_active_midi_size_per_deck() -> anyhow::Result<()> {
+        let translator = Translator::default();
+        let mut feedback = FeedbackState::default();
+        feedback.info.set_selected_loop_size(0, Some("8"));
+        feedback.apply(
+            super::super::feedback::Message {
+                status: 0x90,
+                number: 6,
+                value: 0,
+            },
+            Duration::ZERO,
+        );
+        let Page::Info(off) = pages(&translator, &feedback)[0] else {
+            anyhow::bail!("expected info page")
+        };
+        assert_eq!(off.loop_active, Some(false));
+        assert_eq!(off.inactive_loop_size, Some("8"));
+        let Page::Info(other) = pages(&translator, &feedback)[1] else {
+            anyhow::bail!("expected info page")
+        };
+        assert_eq!(other.inactive_loop_size, None);
+        feedback.apply(
+            super::super::feedback::Message {
+                status: 0xb0,
+                number: 97,
+                value: 127,
+            },
+            Duration::ZERO,
+        );
+        feedback.apply(
+            super::super::feedback::Message {
+                status: 0x90,
+                number: 6,
+                value: 127,
+            },
+            Duration::ZERO,
+        );
+        let Page::Info(active) = pages(&translator, &feedback)[0] else {
+            anyhow::bail!("expected info page")
+        };
+        assert_eq!(active.loop_active, Some(true));
+        assert_eq!(active.loop_size, Some("4"));
+        assert_eq!(active.inactive_loop_size, Some("8"));
+        Ok(())
+    }
+}

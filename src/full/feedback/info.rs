@@ -7,7 +7,9 @@ pub struct State {
     pub tempo_position: [Option<u8>; 4],
     pub jump_revision: [u64; 4],
     jump: [[Option<bool>; 10]; 4],
+    jump_extra: [[Option<bool>; 3]; 4],
     active_loop: [[Option<bool>; 22]; 4],
+    selected_loop: [Option<&'static str>; 4],
 }
 
 pub const JUMP_INTERVALS: [(&str, &str); 10] = [
@@ -21,6 +23,13 @@ pub const JUMP_INTERVALS: [(&str, &str); 10] = [
     ("16", "16"),
     ("32", "32"),
     ("64", "64"),
+];
+
+/// Djay 6 output key suffix and screen label, at deck CC 114-116.
+pub const JUMP_EXTRA_OUTPUTS: [(&str, &str); 3] = [
+    ("skipping128BeatInterval", "128"),
+    ("skippingSegmentInterval", "PHRASE"),
+    ("skippingLoopInterval", "LOOP SIZE"),
 ];
 
 pub const LOOP_INTERVALS: [(&str, &str); 22] = [
@@ -55,6 +64,14 @@ impl State {
             return false;
         }
         if channel < 4 {
+            if (114..=116).contains(&message.number) {
+                self.jump_revision[channel] = self.jump_revision[channel].wrapping_add(1);
+                let states = &mut self.jump_extra[channel];
+                let index = usize::from(message.number - 114);
+                let old = states[index];
+                states[index] = Some(message.value != 0);
+                return old != states[index];
+            }
             if (80..90).contains(&message.number) {
                 self.jump_revision[channel] = self.jump_revision[channel].wrapping_add(1);
                 let states = &mut self.jump[channel];
@@ -99,10 +116,23 @@ impl State {
     }
 
     pub fn jump_size(&self, deck: usize) -> Option<&'static str> {
-        Some(JUMP_INTERVALS[self.jump_index(deck)?].1)
+        let states = self.jump.get(deck)?;
+        let extra = self.jump_extra.get(deck)?;
+        let mut active = states
+            .iter()
+            .enumerate()
+            .filter_map(|(index, state)| (*state == Some(true)).then_some(JUMP_INTERVALS[index].1))
+            .chain(extra.iter().enumerate().filter_map(|(index, state)| {
+                (*state == Some(true)).then_some(JUMP_EXTRA_OUTPUTS[index].1)
+            }));
+        let selected = active.next()?;
+        active.next().is_none().then_some(selected)
     }
 
     pub fn jump_index(&self, deck: usize) -> Option<usize> {
+        if self.jump_extra.get(deck)?.contains(&Some(true)) {
+            return None;
+        }
         let states = self.jump.get(deck)?;
         let mut active = states
             .iter()
@@ -113,6 +143,32 @@ impl State {
             return None;
         }
         Some(selected)
+    }
+
+    /// Stable restoration indices 0-9 for fixed sizes, then 128, Phrase, Loop Size.
+    pub fn jump_restore_index(&self, deck: usize) -> Option<usize> {
+        let fixed = self.jump.get(deck)?;
+        let extra = self.jump_extra.get(deck)?;
+        let mut active = fixed
+            .iter()
+            .chain(extra)
+            .enumerate()
+            .filter_map(|(index, state)| (*state == Some(true)).then_some(index));
+        let selected = active.next()?;
+        active.next().is_none().then_some(selected)
+    }
+
+    pub fn selected_loop_size(&self, deck: usize) -> Option<&'static str> {
+        self.selected_loop.get(deck).copied().flatten()
+    }
+
+    pub fn set_selected_loop_size(&mut self, deck: usize, size: Option<&'static str>) -> bool {
+        let Some(selected) = self.selected_loop.get_mut(deck) else {
+            return false;
+        };
+        let changed = *selected != size;
+        *selected = size;
+        changed
     }
 
     pub fn active_loop_size(&self, deck: usize) -> Option<&'static str> {
@@ -134,6 +190,9 @@ impl State {
         // arrive before the song's loadingSuccess=false notification.
         if let Some(states) = self.active_loop.get_mut(deck) {
             states.fill(None);
+        }
+        if let Some(selected) = self.selected_loop.get_mut(deck) {
+            *selected = None;
         }
     }
 }

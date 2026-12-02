@@ -212,6 +212,12 @@ impl LedConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Djay6Mixer {
+    pub(super) armed: [bool; 4],
+    pub(super) firing: [bool; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalState {
     /// Zero-based deck index: A=0, B=1, C=2, D=3.
     pub decks: [usize; 2],
@@ -237,6 +243,7 @@ pub struct LocalState {
     /// Jump-size selection belongs to logical decks, not physical sides.
     pub move_selecting: [bool; 4],
     pub eq_selecting: bool,
+    pub(super) djay6_mixer: Option<Djay6Mixer>,
     pub(super) stem_fx_slot: [Option<u8>; 2],
     /// Parameter knobs 1-3 and dry/wet, by physical FX strip.
     pub fx_positions: [[Option<u8>; 4]; 2],
@@ -263,6 +270,7 @@ impl Default for LocalState {
             tempo_indication: [Indication::Off; 2],
             move_selecting: [false; 4],
             eq_selecting: false,
+            djay6_mixer: None,
             stem_fx_slot: [None; 2],
             fx_positions: [[None; 4]; 2],
             fx_acquired: [[false; 6]; 2],
@@ -544,7 +552,13 @@ impl ButtonRenderer<'_> {
                 0
             };
             self.set(80 + channel * 4, ext);
-            let quick = if let Some(effect) = self.feedback.active_instant_fx(channel) {
+            let quick = if let Some(mixer) = self.local.djay6_mixer {
+                if self.local.shifted.contains(&true) && mixer.armed[channel] {
+                    self.palette(Color::Green, true)
+                } else {
+                    0
+                }
+            } else if let Some(effect) = self.feedback.active_instant_fx(channel) {
                 self.palette(
                     [Color::Red, Color::Green, Color::Blue, Color::Yellow][effect],
                     true,
@@ -562,7 +576,43 @@ impl ButtonRenderer<'_> {
             };
             self.set(46 + channel, quick);
         }
+        self.mixer_effect_buttons();
+        let values: [Option<u8>; 4] = std::array::from_fn(|deck| self.feedback.notes[deck][15]);
+        let quantize = if values.iter().any(Option::is_none) {
+            0
+        } else if values
+            .iter()
+            .all(|value| value.is_some_and(|value| value != 0))
+        {
+            self.palette(Color::White, true)
+        } else {
+            match self.config.quantize_mixed {
+                QuantizeMixed::Dim => self.palette(Color::White, false),
+                QuantizeMixed::Dark => 0,
+            }
+        };
+        self.set(93, quantize);
+    }
+
+    fn mixer_effect_buttons(&mut self) {
         for effect in 0..4 {
+            if let Some(mixer) = self.local.djay6_mixer {
+                let light = match effect {
+                    0 => self.palette(Color::Red, false),
+                    1 => self.palette(
+                        Color::Green,
+                        mixer.firing.into_iter().enumerate().any(|(deck, firing)| {
+                            firing
+                                && self.feedback.notes[deck]
+                                    [usize::from(super::catalog::DJAY6_INSTANT.number)]
+                                .is_some_and(|value| value != 0)
+                        }),
+                    ),
+                    _ => 0,
+                };
+                self.set(50 + effect, light);
+                continue;
+            }
             let color = [Color::Red, Color::Green, Color::Blue, Color::Yellow][effect];
             let mut state = None;
             let mut unknown = false;
@@ -594,21 +644,6 @@ impl ButtonRenderer<'_> {
             54,
             Color::Cyan.base() + self.config.palette_inactive_intensity,
         );
-        let values: [Option<u8>; 4] = std::array::from_fn(|deck| self.feedback.notes[deck][15]);
-        let quantize = if values.iter().any(Option::is_none) {
-            0
-        } else if values
-            .iter()
-            .all(|value| value.is_some_and(|value| value != 0))
-        {
-            self.palette(Color::White, true)
-        } else {
-            match self.config.quantize_mixed {
-                QuantizeMixed::Dim => self.palette(Color::White, false),
-                QuantizeMixed::Dark => 0,
-            }
-        };
-        self.set(93, quantize);
     }
 }
 

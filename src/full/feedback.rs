@@ -1,6 +1,7 @@
 //! Bounded MIDI feedback ingestion; HID output stays on the bridge thread.
 
 pub mod info;
+pub mod osc;
 mod queue;
 
 use std::time::Duration;
@@ -116,8 +117,7 @@ impl FeedbackState {
             return Some(changed);
         }
         let changed = self.info.apply(message);
-        (deck < 4 && (80..=super::catalog::TEMPO_POSITION_CC).contains(&message.number)
-            || deck == 6 && message.number == 8)
+        (deck < 4 && (80..=116).contains(&message.number) || deck == 6 && message.number == 8)
             .then_some(changed)
     }
 
@@ -731,6 +731,42 @@ mod tests {
         assert_eq!(state.info.jump_size(0), Some("2"));
         assert_eq!(state.info.key_raw[0], Some(81));
         assert_eq!(state.info.tempo_range, Some(25));
+    }
+
+    #[test]
+    fn extended_jump_feedback_does_not_restore_a_fixed_size() {
+        let mut state = FeedbackState::default();
+        let send = |state: &mut FeedbackState, number, value| {
+            state.apply(
+                Message {
+                    status: 0xb2,
+                    number,
+                    value,
+                },
+                Duration::ZERO,
+            );
+        };
+        for (number, label, index) in [
+            (114, "128", 10),
+            (115, "PHRASE", 11),
+            (116, "LOOP SIZE", 12),
+        ] {
+            let revision = state.info.jump_revision[2];
+            send(&mut state, number, 127);
+            assert_eq!(state.info.jump_size(2), Some(label));
+            assert_eq!(state.info.jump_index(2), None);
+            assert_eq!(state.info.jump_restore_index(2), Some(index));
+            assert_eq!(state.info.jump_revision[2], revision + 1);
+            assert_eq!(state.info.jump_size(0), None);
+            send(&mut state, number, 0);
+        }
+        send(&mut state, 86, 127);
+        assert_eq!(state.info.jump_index(2), Some(6));
+        assert_eq!(state.info.jump_restore_index(2), Some(6));
+        send(&mut state, 116, 127);
+        assert_eq!(state.info.jump_size(2), None);
+        assert_eq!(state.info.jump_index(2), None);
+        assert_eq!(state.info.jump_restore_index(2), None);
     }
 
     #[test]

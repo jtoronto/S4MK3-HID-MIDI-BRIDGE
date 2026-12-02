@@ -16,6 +16,7 @@ pub struct Info {
     pub jump: Option<&'static str>,
     pub loop_active: Option<bool>,
     pub loop_size: Option<&'static str>,
+    pub inactive_loop_size: Option<&'static str>,
     pub key: Option<&'static str>,
     pub tempo_range: Option<u8>,
     pub tempo_pickup: Option<TempoPickup>,
@@ -98,9 +99,10 @@ const fn range_label(range: Option<u8>) -> &'static str {
 pub(super) fn render(info: &Info, frame: &mut Frame, bright: bool) {
     let top = super::page::render_headers(info.fx, info.backspin, frame);
     let quadrant_height = (HEIGHT - top) / 2;
+    let inactive_loop = info.inactive_loop_size.map(|size| format!("{size} . OFF"));
     let loop_value = match info.loop_active {
         Some(true) => info.loop_size.unwrap_or("?"),
-        Some(false) => "OFF",
+        Some(false) => inactive_loop.as_deref().unwrap_or("OFF"),
         None => "?",
     };
     for (index, (label, value)) in [
@@ -143,10 +145,10 @@ pub(super) fn render(info: &Info, frame: &mut Frame, bright: bool) {
             2,
             if fill == BACKGROUND { SECONDARY } else { BLACK },
         );
-        let scale = [6, 5, 4]
+        let scale = [6, 5, 4, 3, 2]
             .into_iter()
             .find(|&scale| Frame::text_width(value, scale) <= 136)
-            .unwrap_or(4);
+            .unwrap_or(2);
         frame.centered_text(
             x + WIDTH / 4,
             y + if top == 0 {
@@ -288,6 +290,57 @@ mod tests {
         );
         assert_ne!(actual.pixels, frame(Info::default(), true).pixels);
         assert!(!actual.pixels.contains(&GREEN));
+    }
+
+    #[test]
+    fn selected_size_changes_only_the_inactive_loop_raster() {
+        let base = Info {
+            loop_size: Some("4"),
+            inactive_loop_size: Some("8"),
+            ..Info::default()
+        };
+        let without_selected = Info {
+            inactive_loop_size: None,
+            ..base
+        };
+        for active in [Some(true), None] {
+            assert_eq!(
+                frame(
+                    Info {
+                        loop_active: active,
+                        ..base
+                    },
+                    true
+                )
+                .pixels,
+                frame(
+                    Info {
+                        loop_active: active,
+                        ..without_selected
+                    },
+                    true
+                )
+                .pixels
+            );
+        }
+        assert_ne!(
+            frame(
+                Info {
+                    loop_active: Some(false),
+                    ..base
+                },
+                true
+            )
+            .pixels,
+            frame(
+                Info {
+                    loop_active: Some(false),
+                    ..without_selected
+                },
+                true
+            )
+            .pixels
+        );
     }
 
     #[test]

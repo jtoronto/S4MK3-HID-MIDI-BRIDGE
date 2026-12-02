@@ -12,6 +12,71 @@ pub const MUTE_FX_FEEDBACK_CHANNEL: u8 = 6;
 pub const MUTE_FX_FEEDBACK_CC: u8 = 9;
 pub const MUTE_FX_BINDING: Binding = note("mute_mode", 4, "mixer.toggleUnmixerMuteFxEnabled", None);
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum MixerEffect {
+    Filter,
+    Echo,
+}
+
+impl MixerEffect {
+    pub(super) const fn parameter(self) -> &'static str {
+        match self {
+            Self::Filter => "FilterFXFilter",
+            Self::Echo => "FilterFXFilterEcho",
+        }
+    }
+
+    pub(super) const fn binding(self, per_deck: bool) -> Binding {
+        let number = match self {
+            Self::Filter => 74,
+            Self::Echo => 75,
+        };
+        let target = if per_deck {
+            "turntable{deck}.filterFXSelect"
+        } else {
+            "mixer.filterFXSelect"
+        };
+        note("mixer_fx_select", number, target, None)
+    }
+}
+
+pub(super) const DJAY6_INSTANT: Binding =
+    note("mixer_fx_2", 16, "turntable{deck}.instantFx1", None);
+pub(super) const DJAY6_MAGIC: Binding = note(
+    "hotcue_mode",
+    76,
+    "turntable{deck}.toggleMagicCuePoints",
+    None,
+);
+pub(super) const DJAY6_SCHEDULE_PLAY: Binding =
+    note("play", 77, "turntable{deck}.playPauseScheduled", None);
+pub(super) const DJAY6_SCHEDULE_PADS: [Binding; 8] = [
+    note("pad_1", 78, "turntable{deck}.scheduleCuePoint1", None),
+    note("pad_2", 79, "turntable{deck}.scheduleCuePoint2", None),
+    note("pad_3", 80, "turntable{deck}.scheduleCuePoint3", None),
+    note("pad_4", 81, "turntable{deck}.scheduleCuePoint4", None),
+    note("pad_5", 82, "turntable{deck}.scheduleCuePoint5", None),
+    note("pad_6", 83, "turntable{deck}.scheduleCuePoint6", None),
+    note("pad_7", 84, "turntable{deck}.scheduleCuePoint7", None),
+    note("pad_8", 85, "turntable{deck}.scheduleCuePoint8", None),
+];
+pub(super) const DJAY6_MIXER_CHANNEL: u8 = 4;
+pub(super) const DJAY6_JUMP_RESTORES: [Binding; 3] = [
+    note(
+        "jump_restore",
+        86,
+        "turntable{deck}.skipDuration128Beats",
+        None,
+    ),
+    note(
+        "jump_restore",
+        87,
+        "turntable{deck}.skipDurationSegment",
+        None,
+    ),
+    note("jump_restore", 88, "turntable{deck}.skipDurationLoop", None),
+];
+
 pub(super) const fn stem_fx_binding(number: u8) -> Binding {
     note("stem_fx_route", number, "", None)
 }

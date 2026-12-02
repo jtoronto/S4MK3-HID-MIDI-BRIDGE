@@ -8,6 +8,7 @@ use num_traits::ToPrimitive as _;
 use tracing::{info, warn};
 
 pub const PORT_NAME: &str = "S4 MK3 MIDI";
+pub const DJAY6_PORT_NAME: &str = "S4Djay6FX";
 
 pub struct MidiBridge {
     connection: crate::midi_transport::Output,

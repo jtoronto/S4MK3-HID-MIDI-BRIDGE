@@ -48,6 +48,17 @@ pub fn write(path: &Path, config_path: Option<&Path>) -> Result<()> {
         Some(path) => generate_with_jog(&jog::Config::load(Some(path))?)?,
         None => generate()?,
     };
+    write_mapping(path, &mapping)
+}
+
+pub fn write_djay6(path: &Path, config_path: Option<&Path>) -> Result<()> {
+    write_mapping(
+        path,
+        &generate_profile(&jog::Config::load(config_path)?, true, true)?,
+    )
+}
+
+fn write_mapping(path: &Path, mapping: &Value) -> Result<()> {
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -69,15 +80,24 @@ pub fn generate_with_jog(jog: &jog::Config) -> Result<Value> {
 }
 
 fn generate_controls(jog: &jog::Config, core_midi: bool) -> Result<Value> {
+    generate_profile(jog, core_midi, false)
+}
+
+fn generate_profile(jog: &jog::Config, core_midi: bool, djay6: bool) -> Result<Value> {
     jog.validate()?;
     let mut controls = Vec::new();
     let mut addresses = BTreeSet::new();
     let mut outputs = Vec::new();
     let mut output_addresses = BTreeSet::new();
 
-    push_jog_controls(jog, &mut controls, &mut addresses)?;
-    for bindings in [FX_LEFT_BINDINGS, FX_RIGHT_BINDINGS, QUICK_BINDINGS] {
+    push_jog_controls(jog, &mut controls, &mut addresses, djay6)?;
+    for bindings in [FX_LEFT_BINDINGS, FX_RIGHT_BINDINGS] {
         push_deck_bindings(bindings, &mut controls, &mut addresses)?;
+    }
+    if djay6 {
+        push_djay6_controls(&mut controls, &mut addresses)?;
+    } else {
+        push_deck_bindings(QUICK_BINDINGS, &mut controls, &mut addresses)?;
     }
     push_fx_browsing(&mut controls, &mut addresses)?;
     push_jump_restores(&mut controls, &mut addresses)?;
@@ -116,6 +136,9 @@ fn generate_controls(jog: &jog::Config, core_midi: bool) -> Result<Value> {
         }
     }
     push_info_outputs(&mut outputs, &mut output_addresses)?;
+    if djay6 {
+        push_djay6_outputs(&mut outputs, &mut output_addresses)?;
+    }
     push_tempo_positions(&mut outputs, &mut output_addresses)?;
     push_extensions(
         &mut controls,
@@ -143,15 +166,24 @@ fn generate_controls(jog: &jog::Config, core_midi: bool) -> Result<Value> {
     let curve = super::catalog::CURVE_BINDING;
     push_control(&mut controls, &mut addresses, curve, curve.target, 4)?;
 
+    Ok(mapping_root(controls, outputs, djay6))
+}
+
+fn mapping_root(controls: Vec<Value>, outputs: Vec<Value>, djay6: bool) -> Value {
     let mut root = Dictionary::new();
-    root.insert(
-        String::from("endpointName"),
-        Value::String(PORT_NAME.to_owned()),
-    );
-    root.insert(String::from("schemeVersion"), Value::Integer(1.into()));
-    root.insert(String::from("version"), Value::Integer(0.into()));
-    root.insert(String::from("controls"), Value::Array(controls));
-    root.insert(String::from("outputs"), Value::Array(outputs));
+    let port = if djay6 {
+        crate::midi::DJAY6_PORT_NAME
+    } else {
+        PORT_NAME
+    };
+    root.insert("endpointName".into(), Value::String(port.into()));
+    if djay6 {
+        root.insert("name".into(), Value::String("Djay 6 — Mixer FX".into()));
+    }
+    root.insert("schemeVersion".into(), Value::Integer(1.into()));
+    root.insert("version".into(), Value::Integer(0.into()));
+    root.insert("controls".into(), Value::Array(controls));
+    root.insert("outputs".into(), Value::Array(outputs));
     let mut user_info = Dictionary::new();
     user_info.insert(String::from("padColorOff"), Value::Integer(0.into()));
     user_info.insert(
@@ -168,7 +200,67 @@ fn generate_controls(jog: &jog::Config, core_midi: bool) -> Result<Value> {
         ),
     );
     root.insert(String::from("userInfo"), Value::Dictionary(user_info));
-    Ok(Value::Dictionary(root))
+    Value::Dictionary(root)
+}
+
+fn push_djay6_outputs(
+    outputs: &mut Vec<Value>,
+    addresses: &mut BTreeSet<(u8, u8, u8)>,
+) -> Result<()> {
+    for deck in 1..=4 {
+        for (index, (suffix, _)) in super::feedback::info::JUMP_EXTRA_OUTPUTS
+            .into_iter()
+            .enumerate()
+        {
+            push_output(
+                outputs,
+                addresses,
+                OutputSpec {
+                    key_path: &format!("turntable{deck}.{suffix}"),
+                    channel: deck - 1,
+                    data: 114 + u8::try_from(index)?,
+                    message_type: 3,
+                    meter: false,
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn push_djay6_controls(
+    controls: &mut Vec<Value>,
+    addresses: &mut BTreeSet<(u8, u8, u8)>,
+) -> Result<()> {
+    use super::catalog::{
+        DJAY6_INSTANT, DJAY6_JUMP_RESTORES, DJAY6_MAGIC, DJAY6_MIXER_CHANNEL, DJAY6_SCHEDULE_PADS,
+        DJAY6_SCHEDULE_PLAY, MixerEffect,
+    };
+    push_deck_bindings(
+        &[DJAY6_INSTANT, DJAY6_MAGIC, DJAY6_SCHEDULE_PLAY],
+        controls,
+        addresses,
+    )?;
+    push_deck_bindings(&DJAY6_SCHEDULE_PADS, controls, addresses)?;
+    push_deck_bindings(&DJAY6_JUMP_RESTORES, controls, addresses)?;
+    for effect in [MixerEffect::Filter, MixerEffect::Echo] {
+        for channel in 0..=DJAY6_MIXER_CHANNEL {
+            let binding = effect.binding(channel < DJAY6_MIXER_CHANNEL);
+            let key = binding
+                .target
+                .replace(DECK_MARKER, &(channel + 1).to_string());
+            push_control(controls, addresses, binding, &key, channel)?;
+            controls
+                .last_mut()
+                .and_then(Value::as_dictionary_mut)
+                .context("Mixer FX mapping entry missing")?
+                .insert(
+                    "actionParameter".into(),
+                    Value::String(effect.parameter().into()),
+                );
+        }
+    }
+    Ok(())
 }
 
 fn push_deck_bindings(
@@ -188,8 +280,12 @@ fn push_jog_controls(
     jog: &jog::Config,
     controls: &mut Vec<Value>,
     addresses: &mut BTreeSet<(u8, u8, u8)>,
+    djay6: bool,
 ) -> Result<()> {
     for binding in DECK_BINDINGS.iter().chain(&EXT_BINDINGS) {
+        if djay6 && binding.input == "record_mode" {
+            continue;
+        }
         let mut binding = *binding;
         (binding.sensitivity, binding.acceleration) = match binding.input {
             "jog_scratch" => (Some(jog.scratch_speed), Some(jog.scratch_reaction)),
@@ -656,6 +752,91 @@ mod tests {
         let mut bytes = Vec::new();
         plist::to_writer_xml(&mut bytes, &mapping).context("serialize generated mapping")?;
         plist::from_reader(Cursor::new(bytes)).context("parse serialized mapping")
+    }
+
+    #[test]
+    fn djay6_mapping_uses_native_fixed_gestures_and_scoped_jump_feedback() -> Result<()> {
+        let mapping = generate_profile(&jog::Config::default(), true, true)?;
+        let root = mapping.as_dictionary().context("root is a dictionary")?;
+        assert_eq!(root["endpointName"].as_string(), Some("S4Djay6FX"));
+        let controls = root["controls"].as_array().context("controls array")?;
+        let outputs = root["outputs"].as_array().context("outputs array")?;
+        for (channel, deck) in (0..4).zip(1..=4) {
+            for (note, suffix, action) in [
+                (16, "instantFx1", None),
+                (74, "filterFXSelect", Some("FilterFXFilter")),
+                (75, "filterFXSelect", Some("FilterFXFilterEcho")),
+                (76, "toggleMagicCuePoints", None),
+                (77, "playPauseScheduled", None),
+                (85, "scheduleCuePoint8", None),
+                (88, "skipDurationLoop", None),
+            ] {
+                let route = controls
+                    .iter()
+                    .find(|entry| {
+                        field(entry, "midiChannel").and_then(Value::as_signed_integer)
+                            == Some(channel)
+                            && field(entry, "midiData").and_then(Value::as_signed_integer)
+                                == Some(note)
+                            && field(entry, "midiMessageType").and_then(Value::as_signed_integer)
+                                == Some(1)
+                    })
+                    .with_context(|| format!("missing note {note} for deck {deck}"))?;
+                let path = format!("turntable{deck}.{suffix}");
+                assert_eq!(
+                    field(route, "keyPath").and_then(Value::as_string),
+                    Some(path.as_str())
+                );
+                assert_eq!(
+                    field(route, "actionParameter").and_then(Value::as_string),
+                    action
+                );
+            }
+            for (cc, suffix) in [
+                (114, "skipping128BeatInterval"),
+                (115, "skippingSegmentInterval"),
+                (116, "skippingLoopInterval"),
+            ] {
+                let path = format!("turntable{deck}.{suffix}");
+                assert!(
+                    outputs.iter().any(|entry| {
+                        field(entry, "keyPath").and_then(Value::as_string) == Some(path.as_str())
+                            && field(entry, "midiChannel").and_then(Value::as_signed_integer)
+                                == Some(channel)
+                            && field(entry, "midiData").and_then(Value::as_signed_integer)
+                                == Some(cc)
+                            && field(entry, "midiMessageType").and_then(Value::as_signed_integer)
+                                == Some(3)
+                    }),
+                    "missing CC {cc} for deck {deck}"
+                );
+            }
+        }
+        for (note, action) in [(74, "FilterFXFilter"), (75, "FilterFXFilterEcho")] {
+            assert!(controls.iter().any(|entry| {
+                field(entry, "keyPath").and_then(Value::as_string) == Some("mixer.filterFXSelect")
+                    && field(entry, "midiChannel").and_then(Value::as_signed_integer) == Some(4)
+                    && field(entry, "midiData").and_then(Value::as_signed_integer) == Some(note)
+                    && field(entry, "midiMessageType").and_then(Value::as_signed_integer) == Some(1)
+                    && field(entry, "actionParameter").and_then(Value::as_string) == Some(action)
+            }));
+        }
+        assert!(!controls.iter().any(|entry| {
+            field(entry, "keyPath")
+                .and_then(Value::as_string)
+                .is_some_and(|path| {
+                    [
+                        "recordSample",
+                        "instantFx2",
+                        "instantFx3",
+                        "instantFx4",
+                        "toggleUnmixerEQMode",
+                    ]
+                    .iter()
+                    .any(|suffix| path.ends_with(suffix))
+                })
+        }));
+        Ok(())
     }
 
     fn generated_controls() -> anyhow::Result<Vec<Value>> {

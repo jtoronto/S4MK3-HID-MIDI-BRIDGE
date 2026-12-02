@@ -95,6 +95,7 @@ record; they are not evidence of broader physical acceptance.
 
 ### validation/feedback
 
+- [Djay 6 physical S4 prototype](validation/feedback/djay-6-s4-prototype-2026-12-02.md)
 - [key feedback order validation](validation/feedback/key-feedback-order-validation.md)
 - [led fx state fixes validation](validation/feedback/led-fx-state-fixes-validation.md)
 - [traktor ring capture](validation/feedback/traktor-ring-capture.md)

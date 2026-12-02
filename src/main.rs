@@ -61,7 +61,48 @@ fn main() -> anyhow::Result<()> {
     run_cli(Args::parse())
 }
 
+fn validate_djay6(args: &Args) -> anyhow::Result<()> {
+    if args.prototype.djay6 {
+        ensure!(
+            cfg!(target_os = "macos") && args.midi_backend == midi_transport::Backend::CoreMidi,
+            "--djay6 requires macOS CoreMIDI"
+        );
+        ensure!(
+            args.generate_mapping.is_some()
+                || args.screens.generate_screen_previews.is_some()
+                || matches!(args.midi, Some(MidiProfile::Full)),
+            "--djay6 requires --midi full, --generate-mapping, or --generate-screen-previews"
+        );
+    }
+    Ok(())
+}
+
+fn export_mapping(args: &Args, path: &std::path::Path) -> anyhow::Result<()> {
+    if args.prototype.djay6 {
+        full::mapping::write_djay6(path, args.jog_config.as_deref())?;
+    } else {
+        full::mapping::write_for_backend(path, args.jog_config.as_deref(), args.midi_backend)?;
+    }
+    for control in full::catalog::LOCAL_CONTROLS {
+        info!(
+            input = control.name,
+            reason = control.reason,
+            "LOCAL_CONTROL"
+        );
+    }
+    for control in full::catalog::UNSUPPORTED_CONTROLS {
+        info!(
+            input = control.name,
+            reason = control.reason,
+            "UNASSIGNED_CONTROL"
+        );
+    }
+    info!(path = %path.display(), "DJAY_MAPPING_EXPORTED");
+    Ok(())
+}
+
 fn run_cli(args: Args) -> anyhow::Result<()> {
+    validate_djay6(&args)?;
     let ni_tension = ni_runtime::settings(
         &args,
         std::env::var_os("S4_BRIDGE_NI_JOGT_TRIAL_FILE").is_some(),
@@ -115,26 +156,10 @@ fn run_cli(args: Args) -> anyhow::Result<()> {
     }
 
     if let Some(path) = &args.generate_mapping {
-        full::mapping::write_for_backend(path, args.jog_config.as_deref(), args.midi_backend)?;
-        for control in full::catalog::LOCAL_CONTROLS {
-            info!(
-                input = control.name,
-                reason = control.reason,
-                "LOCAL_CONTROL"
-            );
-        }
-        for control in full::catalog::UNSUPPORTED_CONTROLS {
-            info!(
-                input = control.name,
-                reason = control.reason,
-                "UNASSIGNED_CONTROL"
-            );
-        }
-        info!(path = %path.display(), "DJAY_MAPPING_EXPORTED");
-        return Ok(());
+        return export_mapping(&args, path);
     }
     if let Some(path) = &args.screens.generate_screen_previews {
-        full::screens::write_previews(path)?;
+        full::screens::write_previews(path, args.prototype.djay6)?;
         info!(path = %path.display(), "SCREEN_PREVIEWS_EXPORTED: no USB or MIDI opened");
         return Ok(());
     }

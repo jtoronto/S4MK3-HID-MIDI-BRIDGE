@@ -128,6 +128,12 @@ pub fn bridge(
         args.midi_backend,
         args.capture_handle.clone(),
         session.feedback_input.take(),
+        args.prototype
+            .djay6
+            .then_some(crate::full::Djay6Profile {
+                osc_port: args.prototype.djay6_osc_port,
+            })
+            .as_ref(),
     )
 }
 

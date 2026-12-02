@@ -54,6 +54,8 @@ pub struct Args {
     /// Export the full native Djay mapping without opening HID or MIDI.
     #[arg(long, value_name = "PATH", conflicts_with_all = ["midi", "list", "raw"])]
     pub generate_mapping: Option<PathBuf>,
+    #[command(flatten)]
+    pub prototype: PrototypeArgs,
     /// JSON jog preferences for mapping export or full-profile backspin behavior.
     #[arg(
         long,
@@ -68,6 +70,16 @@ pub struct Args {
     /// Run until Ctrl-C instead of stopping after a fixed duration.
     #[arg(long, conflicts_with = "seconds")]
     pub until_stopped: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PrototypeArgs {
+    /// Use the source-only Djay 6 Mixer FX prototype (macOS `CoreMIDI` only).
+    #[arg(long)]
+    pub djay6: bool,
+    /// Optional loopback OSC destination port for the Djay 6 LOOP tile.
+    #[arg(long, requires_all = ["djay6", "midi"])]
+    pub djay6_osc_port: Option<std::num::NonZeroU16>,
 }
 
 #[derive(Debug, clap::Args)]
