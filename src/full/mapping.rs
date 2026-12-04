@@ -106,7 +106,7 @@ pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result
             }
         }
     }
-    push_deck_bindings(&QUICK_BINDINGS[1..4], controls, &mut addresses)?;
+    push_deck_bindings(&QUICK_BINDINGS[1..], controls, &mut addresses)?;
     push_mixer_effects(controls, &mut addresses, &MixerEffect::ALL[2..], true)?;
     for channel in 0..4 {
         let key = MIXER_ENABLE
@@ -122,7 +122,72 @@ pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result
             MIXER_ENABLE_CC,
         );
     }
+    push_resonance_input(controls, &mut addresses)?;
+    push_resonance_output(root)?;
     write_mapping(path, &mapping)
+}
+
+fn push_resonance_input(
+    controls: &mut Vec<Value>,
+    addresses: &mut BTreeSet<(u8, u8, u8)>,
+) -> Result<()> {
+    use super::settings::{CHANNEL, INPUT, KEY};
+    push_control(
+        controls,
+        addresses,
+        Binding {
+            input: "settings_resonance",
+            number: INPUT,
+            kind: Kind::Absolute,
+            target: KEY,
+            shifted: None,
+            pickup: false,
+            flipped: false,
+            sensitivity: None,
+            acceleration: None,
+        },
+        KEY,
+        CHANNEL,
+    )?;
+    let entry = controls
+        .last_mut()
+        .and_then(Value::as_dictionary_mut)
+        .context("resonance input missing")?;
+    entry.insert("controlType".into(), Value::String("control".into()));
+    entry.insert("midiMinValue".into(), Value::Integer(0.into()));
+    entry.insert("midiMaxValue".into(), Value::Integer(127.into()));
+    Ok(())
+}
+
+fn push_resonance_output(root: &mut Dictionary) -> Result<()> {
+    use super::settings::{CHANNEL, KEY, OUTPUT};
+    let output = root
+        .get_mut("outputs")
+        .and_then(Value::as_array_mut)
+        .context("mapping outputs missing")?;
+    let mut output_addresses = output
+        .iter()
+        .filter_map(|row| {
+            let field =
+                |key| u8::try_from(row.as_dictionary()?.get(key)?.as_unsigned_integer()?).ok();
+            Some((
+                field("midiChannel")?,
+                field("midiMessageType")?,
+                field("midiData")?,
+            ))
+        })
+        .collect();
+    push_output(
+        output,
+        &mut output_addresses,
+        OutputSpec {
+            key_path: KEY,
+            channel: CHANNEL,
+            data: OUTPUT,
+            message_type: 3,
+            meter: true,
+        },
+    )
 }
 
 fn write_mapping(path: &Path, mapping: &Value) -> Result<()> {

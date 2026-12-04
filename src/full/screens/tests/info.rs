@@ -11,9 +11,11 @@ fn tempo_warning_needs_motion_and_clears_on_return_or_pickup() -> anyhow::Result
     let visible =
         |translator: &Translator, feedback: &FeedbackState| match pages(translator, feedback)[0] {
             Page::Info(info) => info.tempo_pickup,
-            Page::Empty | Page::Stems { .. } | Page::StemFx { .. } | Page::FxAssignment { .. } => {
-                None
-            }
+            Page::Empty
+            | Page::Stems { .. }
+            | Page::StemFx { .. }
+            | Page::FxAssignment { .. }
+            | Page::Settings(_) => None,
         };
     feed(&mut feedback, &[0x96, 2, 127, 0xb2, 113, 127]);
     translator.update_tempo_pickup(&feedback, Duration::ZERO);

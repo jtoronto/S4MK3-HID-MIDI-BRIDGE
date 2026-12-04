@@ -95,6 +95,9 @@ impl Output {
 pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page; 2] {
     let local = translator.local_led_state();
     std::array::from_fn(|side| {
+        if let Some(page) = translator.settings.page(side, feedback, translator.jog_now) {
+            return page;
+        }
         if let Some(page) = translator
             .djay6_mixer
             .as_ref()
@@ -273,6 +276,7 @@ pub fn write_previews(path: &std::path::Path, djay6: bool, assignable: bool) -> 
     }
     if assignable {
         write_assignment_preview(path, &mut frame)?;
+        write_settings_previews(path, &mut frame)?;
     }
     write_stem_fx_previews(path, &mut frame)?;
     write_tempo_pickup_previews(path, &mut frame)?;
@@ -280,6 +284,67 @@ pub fn write_previews(path: &std::path::Path, djay6: bool, assignable: bool) -> 
     write_backspin_previews(path, &mut frame)?;
     page::stopped(&mut frame);
     frame.write_ppm(&path.join("stopped.ppm"))?;
+    Ok(())
+}
+
+fn write_settings_previews(
+    path: &std::path::Path,
+    frame: &mut s4mk3_hid_midi_bridge::screens::Frame,
+) -> anyhow::Result<()> {
+    use s4mk3_hid_midi_bridge::screens::page::{self, SettingsPage};
+    for (name, settings) in [
+        (
+            "settings",
+            SettingsPage::Root {
+                deck: 2,
+                stems_eq: Some(true),
+                global: false,
+            },
+        ),
+        (
+            "settings-resonance-selected",
+            SettingsPage::Root {
+                deck: 0,
+                stems_eq: Some(false),
+                global: true,
+            },
+        ),
+        (
+            "resonance-unknown",
+            SettingsPage::Resonance {
+                reported: None,
+                edit: None,
+                saved: false,
+            },
+        ),
+        (
+            "resonance-50",
+            SettingsPage::Resonance {
+                reported: Some(64),
+                edit: None,
+                saved: false,
+            },
+        ),
+        (
+            "resonance-edit-100",
+            SettingsPage::Resonance {
+                reported: Some(102),
+                edit: Some(127),
+                saved: false,
+            },
+        ),
+        (
+            "resonance-saved",
+            SettingsPage::Resonance {
+                reported: Some(127),
+                edit: None,
+                saved: true,
+            },
+        ),
+    ] {
+        page::render(&Page::Settings(settings), frame);
+        frame.write_ppm(&path.join(format!("djay6-{name}.ppm")))?;
+    }
     Ok(())
 }
 

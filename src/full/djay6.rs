@@ -892,6 +892,9 @@ fn save_config(path: &Path, chosen: [usize; 5]) -> anyhow::Result<()> {
 }
 
 impl Mixer {
+    pub(super) const fn assignable(&self) -> bool {
+        self.assignments.is_some()
+    }
     pub(super) fn drain_config(&mut self) {
         let Some(state) = &mut self.assignments else {
             return;
@@ -1127,12 +1130,14 @@ impl Translator {
                 let mut addresses = Vec::new();
                 if state.menu.is_none() {
                     if let Some(side) = self.shifted.iter().position(|&value| value) {
-                        state.recalls.fill(None);
-                        state.menu = Some(Menu {
-                            side,
-                            button: index,
-                            candidate: Choice::MENU_POSITION[state.chosen[index]],
-                        });
+                        if self.settings.side().is_none() {
+                            state.recalls.fill(None);
+                            state.menu = Some(Menu {
+                                side,
+                                button: index,
+                                candidate: Choice::MENU_POSITION[state.chosen[index]],
+                            });
+                        }
                     } else {
                         match Choice::ALL[state.chosen[index]] {
                             Choice::Off => {}

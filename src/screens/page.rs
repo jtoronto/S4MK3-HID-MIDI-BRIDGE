@@ -2,6 +2,8 @@
 
 #[path = "fx_assignment.rs"]
 mod fx_assignment;
+#[path = "settings_page.rs"]
+mod settings_page;
 
 pub use super::info::{Info, TempoPickup};
 use super::{Frame, HEIGHT, WIDTH, rgb};
@@ -36,6 +38,7 @@ pub struct FxWarning {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Empty,
+    Settings(SettingsPage),
     Info(Info),
     FxAssignment {
         button: &'static str,
@@ -60,14 +63,30 @@ pub enum Page {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsPage {
+    Root {
+        deck: u8,
+        stems_eq: Option<bool>,
+        global: bool,
+    },
+    Resonance {
+        reported: Option<u8>,
+        edit: Option<u8>,
+        saved: bool,
+    },
+}
+
 impl Page {
     #[must_use]
     pub const fn selecting(&self) -> bool {
         match self {
             Self::Info(info) => info.selecting,
-            Self::Empty | Self::FxAssignment { .. } | Self::Stems { .. } | Self::StemFx { .. } => {
-                false
-            }
+            Self::Empty
+            | Self::Settings(_)
+            | Self::FxAssignment { .. }
+            | Self::Stems { .. }
+            | Self::StemFx { .. } => false,
         }
     }
 }
@@ -80,6 +99,7 @@ pub fn render_phase(page: &Page, frame: &mut Frame, bright: bool) {
     frame.clear(BACKGROUND);
     let (shifted, pads, fx, backspin) = match page {
         Page::Empty => return,
+        Page::Settings(settings) => return settings_page::render(*settings, frame),
         Page::Info(info) => return super::info::render(info, frame, bright),
         Page::FxAssignment {
             button,

@@ -155,7 +155,7 @@ fn fx_warnings_follow_target_decks_on_info_and_stems_without_cached_value_replay
         let warning = match pages(&translator, &feedback)[0] {
             Page::Info(info) => info.fx,
             Page::Stems { fx, .. } => fx,
-            Page::Empty | Page::StemFx { .. } | Page::FxAssignment { .. } => {
+            Page::Empty | Page::StemFx { .. } | Page::FxAssignment { .. } | Page::Settings(_) => {
                 anyhow::bail!("expected deck page")
             }
         };
@@ -257,7 +257,11 @@ fn pads(
 ) -> anyhow::Result<[PadState; 8]> {
     match pages(translator, feedback)[side] {
         Page::Stems { pads, .. } => Ok(pads),
-        Page::Empty | Page::Info(_) | Page::StemFx { .. } | Page::FxAssignment { .. } => {
+        Page::Empty
+        | Page::Info(_)
+        | Page::StemFx { .. }
+        | Page::FxAssignment { .. }
+        | Page::Settings(_) => {
             anyhow::bail!("expected STEMS")
         }
     }
@@ -537,7 +541,10 @@ fn backspin_projects_original_owner_across_deck_and_page_switches_and_coexists_w
                     assert_eq!(fx.deck, switched_deck.channel());
                     assert_eq!(fx.mismatch, [1, 0]);
                 }
-                Page::Empty | Page::StemFx { .. } | Page::FxAssignment { .. } => {
+                Page::Empty
+                | Page::StemFx { .. }
+                | Page::FxAssignment { .. }
+                | Page::Settings(_) => {
                     anyhow::bail!("expected active page")
                 }
             }
@@ -556,7 +563,10 @@ fn backspin_projects_original_owner_across_deck_and_page_switches_and_coexists_w
             match pages(&translator, &feedback)[side] {
                 Page::Info(info) => assert_eq!(info.backspin, None),
                 Page::Stems { backspin, .. } => assert_eq!(backspin, None),
-                Page::Empty | Page::StemFx { .. } | Page::FxAssignment { .. } => {
+                Page::Empty
+                | Page::StemFx { .. }
+                | Page::FxAssignment { .. }
+                | Page::Settings(_) => {
                     anyhow::bail!("expected active page")
                 }
             }

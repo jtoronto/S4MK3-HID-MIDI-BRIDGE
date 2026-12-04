@@ -11,7 +11,8 @@ app stores its settings separately in
 1. In **Settings → Bridge**, select **Direct HID** and **Djay 6 — Assignable FX (Trial)** while the bridge is stopped. Leave S4 screens enabled, then start the bridge.
 2. Use **Install Djay mapping…** to export this build’s updated mapping
    under a new filename. In djay, select that new copy for `S4Djay6Assign`.
-   The older mapping lacks the added effect bindings and LED feedback.
+   Older mappings lack the new Stems EQ and Filter Resonance bindings.
+   Keep your existing mapping as a fallback.
 3. Hold **Shift** and press an FX button. The screen separates the current
    assignment from the highlight. Turn **MOVE** to scroll, press **LOOP**
    to confirm, or press **MOVE** to cancel. Confirmed choices are saved
@@ -51,6 +52,31 @@ app stores its settings separately in
    stopped and configure djay to send to `127.0.0.1` on the same port
    (default `19100`). The inactive tile reads `OFF` until a length is
    received; the active tile turns green using MIDI feedback.
+
+### Controller Settings prototype
+
+Hold **A+C** or **B+D** together to open Settings on that side. A single
+deck button switches decks on release so the chord does not switch decks.
+Turn **MOVE** to navigate, press **LOOP** to select, and press **MOVE** to
+go back. **Stems EQ** toggles the named deck; the display waits for djay
+feedback.
+
+Select **Filter Resonance** directly under the **Global** heading, with no
+separate Global menu. Turn MOVE slowly for fine adjustments or quickly to
+cover more of the range. Press LOOP to apply or MOVE to cancel. A brief
+green **SAVED** beside the value confirms that the bridge sent the edit;
+the gauge still shows the last value djay reported.
+The 30%, 50%, and 80% ticks are references, not
+presets or limits. The gauge shows the last value djay reported; changing
+the preset directly in djay may not update it until mapping reattachment.
+
+An active Instant FX lights that deck’s **ON** button orange. When the
+last active Instant FX stops, ON shows the Mixer FX slot color again.
+Holding Shift still shows arming instead.
+
+For a first S4 check, try both chords in both button orders, a single
+deck switch, Stems EQ on the named deck, resonance apply and cancel, and
+overlapping Instant FX. This prototype is Direct HID only.
 
 The OSC listener is optional. A disabled or unavailable listener does not
 prevent ordinary LOOP/MOVE or the other MIDI controls from working. The

@@ -16,6 +16,7 @@ pub mod replay;
 mod ring_position;
 pub mod screens;
 mod stem_fx;
+mod settings;
 mod tempo_pickup;
 
 use std::collections::HashMap;
@@ -196,6 +197,7 @@ struct Translator {
     stem_fx_layout: [Option<usize>; 4],
     djay6_mixer: Option<djay6::Mixer>,
 }
+    settings: settings::Settings,
 
 impl Default for Translator {
     fn default() -> Self {
@@ -247,6 +249,7 @@ impl Default for Translator {
             stem_fx_layout: [None; 4],
             djay6_mixer: None,
         }
+            settings: settings::Settings::default(),
     }
 }
 
@@ -359,7 +362,7 @@ impl FullBridge {
             .motorized_bend(None, playback, &mut self.messages)?;
         self.translator.log_motor_gate_changes(&self.feedback);
         let sent = self.send_messages(now)?;
-        if received != 0 || tempo_warning_changed || osc_changed {
+        if received != 0 || tempo_warning_changed || osc.changed {
             self.screens
                 .refresh(screens::pages(&self.translator, &self.feedback));
         }
@@ -446,6 +449,17 @@ impl FullBridge {
                 .controls
                 .iter()
                 .filter(|control| matches!(control, Control::Button(name, _) if name.ends_with("_mode") || name.contains("_deck_switch_")))
+        if self.controls.iter().any(|control| match control {
+            Control::Encoder(name, _) | Control::Button(name, true) => {
+                side_name(name).is_some_and(|(_, action)| {
+                    matches!(action, "loop_encoder" | "loop_encoder_press" | "play")
+                })
+            }
+            _ => false,
+        }) && let Some(mut refresh) = self.loop_refresh.take()
+        {
+            refresh.cancel();
+        }
                 .collect();
             if !edges.is_empty() {
                 tracing::debug!(
@@ -505,6 +519,9 @@ impl FullBridge {
 impl Drop for FullBridge {
     fn drop(&mut self) {
         if let Err(error) = self.finish() {
+        if let Some(mut refresh) = self.loop_refresh.take() {
+            refresh.cancel();
+        }
             warn!(%error, "could not release full-profile MIDI note");
         }
     }
@@ -840,6 +857,7 @@ impl Translator {
             }
             if self.fx[side] != previous || self.shifted[side] != previous_shift[side] {
                 self.fx_browse_anchors[side] = std::array::from_fn(|slot| previous_fx[side][slot]);
+        let settings_side = self.settings_input(controls, feedback, output);
             }
         }
         self.move_selection(controls);
@@ -900,7 +918,7 @@ impl Translator {
                     }
                 }
                 Control::Encoder(name, delta) => {
-                    if menu_side.is_some_and(|side| {
+                    if settings_side.or(menu_side).is_some_and(|side| {
                         matches!(side_name(name), Some((owner, "move_encoder" | "loop_encoder")) if owner == side)
                     }) {
                         continue;
@@ -1096,7 +1114,7 @@ impl Translator {
     }
 
     fn selectors(&mut self, controls: &[Control], output: &mut Vec<[u8; 3]>) {
-        for (side, prefix) in [(0, "left"), (1, "right")] {
+        for side in 0..2 {
             let old_shift = self.shifted[side];
             let old_grid = self.grid[side];
             let old_vinyl = self.vinyl[side];
