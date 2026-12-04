@@ -53,12 +53,14 @@ record; they are not evidence of broader physical acceptance.
 
 - [design](research/design/design.md)
 - [led mapping plan](research/design/led-mapping-plan.md)
+- [Shared bridge follow-up plan](research/design/shared-bridge-follow-ups-2026-12-04.md)
 
 ### research/djay
 
 - [external input software comparison](research/djay/external-input-software-comparison.md)
 - [djay 6 OSC and MIDI feedback: first macOS session](research/djay/osc-session-1-2026-12-01.md)
 - [djay 6 profiles and controls design draft](research/djay/djay-6-profile-draft-2026-12-02.md)
+- [Djay 6 remaining work plan](research/djay/djay-6-remaining-work-plan-2026-12-04.md)
 - [traktor djay comparison](research/djay/traktor-djay-comparison.md)
 
 ### research/hardware

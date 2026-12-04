@@ -76,6 +76,25 @@ change was reported. This reproduces failure to report the settled off state,
 independent of the earlier UI bounce. The probe exited normally; the
 unchanged mapping was archived. Evidence: `~/Documents/djay6-pad-retest-j3n_msb1/pad.log`.
 
+### December 4 UTC: Settings and mapped MIDI follow-up
+
+On macOS, djay Pro 6.0.1 (build 72410), paused Deck A, with MIDI Out
+enabled for the isolated D6 Pad Probe:
+
+| Toggle path | Confirmed on (hex) | Confirmed off (hex) |
+| --- | --- | --- |
+| Settings → Magic Cue Points | `B0 20 7F`, `B0 22 7F` | `B0 20 00`, `B0 22 00` |
+| Mapped `turntable1.toggleMagicCuePoints` | `B0 20 7F`, `B0 22 7F` | `B0 20 00`, `B0 22 00` |
+
+CC 32 was the top-level `turntable1.magicCuePointsActive` output;
+CC 34 was the toggle's embedded output. Each mapped toggle was Note 62
+on/off on MIDI channel 1 (`90 3E 7F`, `80 3E 00`). The operator
+confirmed both transitions stayed in the expected state. The below-pad
+button was not retested; its earlier missing zero remains a separate
+observation. The original on state was restored, the probe exited
+normally, and the temporary mapping and capture were archived together
+in `~/Documents/djay-magic-followup-ftmtyojm/`. No S4 traffic was sent.
+
 ## Deck A REC + pad 1, ordinary cues
 
 With the operator confirming muted playback away from an existing practice
