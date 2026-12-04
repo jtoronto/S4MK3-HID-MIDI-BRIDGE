@@ -132,6 +132,7 @@ pub fn bridge(
             .enabled()
             .then_some(crate::full::Djay6Profile {
                 osc_port: args.prototype.djay6_osc_port,
+                refresh_loop_size: args.prototype.djay6_osc_loop_refresh,
                 assignable: args.prototype.djay6_assignable,
                 fx_config: args.prototype.djay6_fx_config.clone(),
             })

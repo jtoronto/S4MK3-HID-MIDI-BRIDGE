@@ -83,6 +83,16 @@ prevent ordinary LOOP/MOVE or the other MIDI controls from working. The
 development build does not add a Magic Cue LED or
 unverified scheduled-action cancellation behavior.
 
+With OSC enabled, **Refresh loop lengths at startup (Experimental)** is
+off by default. It tries one MIDI increase and a feedback-gated decrease
+per deck during startup, only when playback and looping are confirmed off
+and no loop length has arrived. Decks are handled one at a time. No mapping
+reinstall is needed. Enable it only for practice: if feedback is missing,
+ambiguous, or interrupted, the bridge stops that attempt without guessing
+at a reverse command. **Check the loop length before playing**; it may
+have changed. A one-deck MIDI round trip from 8 to 16 and back was verified
+live; this automatic startup sequence has not been tested on hardware.
+
 If an assignment save fails, the prior assignment stays in use. Check
 **Diagnostics** for `DJAY6_FX_CONFIG_SAVE_FAILED`. If a saved file is
 invalid at startup, the bridge reports the error and leaves the file intact.

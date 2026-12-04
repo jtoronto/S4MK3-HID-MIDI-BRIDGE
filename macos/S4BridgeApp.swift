@@ -42,6 +42,7 @@ struct RunPreferences: Codable, Equatable {
     var rawReports = false
     var logLevel = "info"
     var oscLoopFeedback = false
+    var oscLoopRefresh = false
     var oscLoopPort = 19100
 
     var usesAssignableFX: Bool { mode == .direct && profile == .assignableFX }
@@ -51,7 +52,7 @@ struct RunPreferences: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case mode, profile, limitDuration, durationSeconds, rawReports, logLevel
-        case oscLoopFeedback, oscLoopPort
+        case oscLoopFeedback, oscLoopPort, oscLoopRefresh
     }
 
     init() {}
@@ -65,6 +66,7 @@ struct RunPreferences: Codable, Equatable {
         rawReports = try container.decode(Bool.self, forKey: .rawReports)
         logLevel = try container.decode(String.self, forKey: .logLevel)
         oscLoopFeedback = try container.decodeIfPresent(Bool.self, forKey: .oscLoopFeedback) ?? false
+        oscLoopRefresh = try container.decodeIfPresent(Bool.self, forKey: .oscLoopRefresh) ?? false
         oscLoopPort = try container.decodeIfPresent(Int.self, forKey: .oscLoopPort) ?? 19100
     }
 
@@ -95,7 +97,10 @@ struct RunPreferences: Codable, Equatable {
         if profile.isFullController {
             arguments += mappingFlags
             if usesAssignableFX {
-                if oscLoopFeedback { arguments += ["--djay6-osc-port", String(oscLoopPort)] }
+                if oscLoopFeedback {
+                    arguments += ["--djay6-osc-port", String(oscLoopPort)]
+                    if oscLoopRefresh { arguments.append("--djay6-osc-loop-refresh") }
+                }
                 if let fxConfigURL { arguments += ["--djay6-fx-config", fxConfigURL.path] }
             }
             arguments += ["--screen-control-stdin"]
@@ -1758,6 +1763,10 @@ struct BridgeSettingsView: View {
                         Toggle("Show inactive loop length via OSC", isOn: $controller.run.oscLoopFeedback)
                             .disabled(controller.isBusy)
                         if controller.run.oscLoopFeedback {
+                            Toggle("Refresh loop lengths at startup (Experimental)", isOn: $controller.run.oscLoopRefresh)
+                                .disabled(controller.isBusy)
+                            Text("Briefly changes the loop length on paused decks. If feedback is lost, check the length before playing.")
+                                .font(.caption).foregroundColor(.secondary)
                             NumberRow(title: "OSC port", value: $controller.run.oscLoopPort, range: 1...65535, unit: "")
                                 .disabled(controller.isBusy)
                             Text("Set djay’s OSC destination to 127.0.0.1:\(controller.run.oscLoopPort). MIDI controls work without OSC.")

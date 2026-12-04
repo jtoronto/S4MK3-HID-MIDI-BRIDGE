@@ -10,6 +10,7 @@ final class NIBridgeTests: XCTestCase {
         let settings = try JSONDecoder().decode(RunPreferences.self, from: old)
         XCTAssertEqual(settings.mode, .direct)
         XCTAssertFalse(settings.oscLoopFeedback)
+        XCTAssertFalse(settings.oscLoopRefresh)
         XCTAssertEqual(settings.oscLoopPort, 19100)
     }
 
@@ -19,7 +20,7 @@ final class NIBridgeTests: XCTestCase {
         #!/bin/sh
         case " $* " in *" --djay6-assignable "*) ;; *) exit 2;; esac
         case " $* " in *" --screens "*) exit 3;; esac
-        case " $* " in *" --djay6-osc-port 19102 --djay6-fx-config "*"djay6-fx-assignments.json "*) ;; *) exit 5;; esac
+        case " $* " in *" --djay6-osc-port 19102 --djay6-osc-loop-refresh --djay6-fx-config "*"djay6-fx-assignments.json "*) ;; *) exit 5;; esac
         printf '%s\\n' 'S4_BRIDGE_STATUS {"version":1,"state":"ready","profile":"full","backend":"core-midi","readiness":{"hid":true,"midi_input":true,"midi_output":true,"controller_initialized":true},"error":null}'
         IFS= read -r line && [ "$line" = 'S4_SCREEN_CONTROL 1 ON' ] || exit 4
         printf '%s\\n' 'S4_SCREEN_STATUS 1 active'
@@ -29,6 +30,7 @@ final class NIBridgeTests: XCTestCase {
         model.run.profile = .assignableFX
         model.run.limitDuration = true
         model.run.oscLoopFeedback = true
+        model.run.oscLoopRefresh = true
         model.run.oscLoopPort = 19102
         let finished = expectation(description: "offline trial child exits after deferred screen command")
         let observer = model.$state.dropFirst().filter { $0 == .stopped || $0 == .failed }.prefix(1)
@@ -39,6 +41,7 @@ final class NIBridgeTests: XCTestCase {
         XCTAssertTrue(model.log.contains("S4_SCREEN_STATUS 1 active"))
         let reloaded = try BridgeController(resourceURL: model.resourceURL, supportURL: model.supportURL, agent: TestNIHardwareAgent())
         XCTAssertTrue(reloaded.run.oscLoopFeedback)
+        XCTAssertTrue(reloaded.run.oscLoopRefresh)
         XCTAssertEqual(reloaded.run.oscLoopPort, 19102)
         withExtendedLifetime(observer) {}
     }

@@ -6,6 +6,7 @@ mod djay6;
 pub mod feedback;
 pub mod jog;
 pub mod leds;
+mod loop_refresh;
 pub mod mapping;
 pub mod output;
 mod platter_bend;
@@ -15,8 +16,8 @@ mod raw;
 pub mod replay;
 mod ring_position;
 pub mod screens;
-mod stem_fx;
 mod settings;
+mod stem_fx;
 mod tempo_pickup;
 
 use std::collections::HashMap;
@@ -196,8 +197,8 @@ struct Translator {
     stem_fx_slot: [Option<u8>; 2],
     stem_fx_layout: [Option<usize>; 4],
     djay6_mixer: Option<djay6::Mixer>,
-}
     settings: settings::Settings,
+}
 
 impl Default for Translator {
     fn default() -> Self {
@@ -248,8 +249,8 @@ impl Default for Translator {
             stem_fx_slot: [None; 2],
             stem_fx_layout: [None; 4],
             djay6_mixer: None,
-        }
             settings: settings::Settings::default(),
+        }
     }
 }
 
@@ -264,10 +265,12 @@ pub struct FullBridge {
     screens: screens::Output,
     platter_telemetry: platter_telemetry::Telemetry,
     osc: Option<feedback::osc::Listener>,
+    loop_refresh: Option<loop_refresh::Refresh>,
 }
 
 pub struct Djay6Profile {
     pub osc_port: Option<std::num::NonZeroU16>,
+    pub refresh_loop_size: bool,
     pub assignable: bool,
     pub fx_config: Option<std::path::PathBuf>,
 }
@@ -313,6 +316,9 @@ impl FullBridge {
         };
         let connection = crate::midi_transport::output(backend, port, capture)?;
         info!(port, "MIDI_FULL_READY");
+        let loop_refresh = (osc.is_some()
+            && djay6.is_some_and(|profile| profile.refresh_loop_size))
+        .then(loop_refresh::Refresh::default);
         Ok(Self {
             feedback_input,
             feedback: feedback::FeedbackState::default(),
@@ -334,20 +340,24 @@ impl FullBridge {
             screens,
             platter_telemetry: platter_telemetry::Telemetry::default(),
             osc,
+            loop_refresh,
         })
     }
 
     pub fn drain_feedback(&mut self, now: Duration) -> anyhow::Result<(usize, usize)> {
         let received = self.feedback_input.drain(&mut self.feedback, now)?;
-        let mut osc_changed = false;
+        let mut osc = feedback::osc::Drain::default();
         if let Some(listener) = &self.osc {
             match listener.drain(&mut self.feedback.info) {
-                Ok(changed) => osc_changed = changed,
+                Ok(observed) => osc = observed,
                 Err(error) => {
                     warn!(%error, "DJAY6_OSC_RECEIVE_FAILED: continuing without OSC");
                     self.osc = None;
+                    if let Some(mut refresh) = self.loop_refresh.take() {
+                        refresh.cancel();
+                    }
                     for deck in 0..4 {
-                        osc_changed |= self.feedback.info.set_selected_loop_size(deck, None);
+                        osc.changed |= self.feedback.info.set_selected_loop_size(deck, None);
                     }
                 }
             }
@@ -361,6 +371,11 @@ impl FullBridge {
         self.translator
             .motorized_bend(None, playback, &mut self.messages)?;
         self.translator.log_motor_gate_changes(&self.feedback);
+        if let Some(refresh) = &mut self.loop_refresh
+            && let Some(message) = refresh.step(now, &self.feedback, &osc)
+        {
+            self.messages.push(message);
+        }
         let sent = self.send_messages(now)?;
         if received != 0 || tempo_warning_changed || osc.changed {
             self.screens
@@ -434,6 +449,17 @@ impl FullBridge {
             self.controls
                 .extend(events.iter().filter_map(Control::from_event));
         }
+        if self.controls.iter().any(|control| match control {
+            Control::Encoder(name, _) | Control::Button(name, true) => {
+                side_name(name).is_some_and(|(_, action)| {
+                    matches!(action, "loop_encoder" | "loop_encoder_press" | "play")
+                })
+            }
+            _ => false,
+        }) && let Some(mut refresh) = self.loop_refresh.take()
+        {
+            refresh.cancel();
+        }
         self.messages.clear();
         self.translator.report(
             &self.controls,
@@ -449,17 +475,6 @@ impl FullBridge {
                 .controls
                 .iter()
                 .filter(|control| matches!(control, Control::Button(name, _) if name.ends_with("_mode") || name.contains("_deck_switch_")))
-        if self.controls.iter().any(|control| match control {
-            Control::Encoder(name, _) | Control::Button(name, true) => {
-                side_name(name).is_some_and(|(_, action)| {
-                    matches!(action, "loop_encoder" | "loop_encoder_press" | "play")
-                })
-            }
-            _ => false,
-        }) && let Some(mut refresh) = self.loop_refresh.take()
-        {
-            refresh.cancel();
-        }
                 .collect();
             if !edges.is_empty() {
                 tracing::debug!(
@@ -504,6 +519,9 @@ impl FullBridge {
     }
 
     pub fn finish(&mut self) -> anyhow::Result<()> {
+        if let Some(mut refresh) = self.loop_refresh.take() {
+            refresh.cancel();
+        }
         self.messages.clear();
         self.translator.release_all(&mut self.messages);
         let mut result = Ok(());
@@ -519,9 +537,6 @@ impl FullBridge {
 impl Drop for FullBridge {
     fn drop(&mut self) {
         if let Err(error) = self.finish() {
-        if let Some(mut refresh) = self.loop_refresh.take() {
-            refresh.cancel();
-        }
             warn!(%error, "could not release full-profile MIDI note");
         }
     }
@@ -842,6 +857,7 @@ impl Translator {
         // All releases precede selectors; selectors precede new presses/movement.
         // Thus descriptor item order cannot choose a simultaneous Shift+Play route.
         self.release_inputs(controls, output);
+        let settings_side = self.settings_input(controls, feedback, output);
         if self.djay6_mixer.is_none()
             && pressed(controls, "mixer_fx_filter")
             && !self.held.contains_key("mixer_fx_filter")
@@ -857,7 +873,6 @@ impl Translator {
             }
             if self.fx[side] != previous || self.shifted[side] != previous_shift[side] {
                 self.fx_browse_anchors[side] = std::array::from_fn(|slot| previous_fx[side][slot]);
-        let settings_side = self.settings_input(controls, feedback, output);
             }
         }
         self.move_selection(controls);
@@ -1139,26 +1154,14 @@ impl Translator {
             {
                 self.residuals[side] = 0.0;
             }
-            for (name, deck) in [
-                ("left_deck_switch_a", Deck::A),
-                ("left_deck_switch_c", Deck::C),
-                ("right_deck_switch_b", Deck::B),
-                ("right_deck_switch_d", Deck::D),
-            ] {
-                if name.starts_with(prefix) && pressed(controls, name) {
-                    self.decks[side] = deck;
-                    if self.wheels[side].is_none() {
-                        self.residuals[side] = 0.0;
-                    }
-                    let binding = catalog::deck_selection_binding(deck.channel().saturating_add(1));
-                    if let Some(binding) = binding {
-                        pulse(
-                            Address {
-                                channel: 5,
-                                number: binding.number,
-                            },
-                            output,
-                        );
+            if !self
+                .djay6_mixer
+                .as_ref()
+                .is_some_and(djay6::Mixer::assignable)
+            {
+                for (name, deck) in settings::BUTTONS[side] {
+                    if pressed(controls, name) {
+                        self.select_deck(side, deck, output);
                     }
                 }
             }
@@ -1201,6 +1204,22 @@ impl Translator {
         }
         self.fx_targets(controls, output);
         self.djay6_mixer_presses(controls, output);
+    }
+
+    fn select_deck(&mut self, side: usize, deck: Deck, output: &mut Vec<[u8; 3]>) {
+        self.decks[side] = deck;
+        if self.wheels[side].is_none() {
+            self.residuals[side] = 0.0;
+        }
+        if let Some(binding) = catalog::deck_selection_binding(deck.channel().saturating_add(1)) {
+            pulse(
+                Address {
+                    channel: 5,
+                    number: binding.number,
+                },
+                output,
+            );
+        }
     }
 
     fn select_pad_mode(&mut self, side: usize, controls: &[Control], output: &mut Vec<[u8; 3]>) {
@@ -1580,6 +1599,7 @@ impl Translator {
 
     fn release_all(&mut self, output: &mut Vec<[u8; 3]>) {
         self.eq_selecting = false;
+        self.settings = settings::Settings::default();
         if let Some(mixer) = &mut self.djay6_mixer {
             mixer.reset_gestures();
         }

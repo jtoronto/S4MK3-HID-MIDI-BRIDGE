@@ -11,7 +11,14 @@ const MAX_DEPTH: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Update {
     Unchanged,
-    Size(Option<&'static str>),
+    Size(Option<&'static str>, u8),
+}
+
+#[derive(Default)]
+pub struct Drain {
+    pub changed: bool,
+    pub traffic: bool,
+    pub loop_updates: [u8; 4],
 }
 const SIZES: [(&str, f32); 22] = [
     ("1/32", 0.03125),
@@ -50,18 +57,21 @@ impl Listener {
         Ok(Self { socket })
     }
 
-    /// Process at most 64 datagrams per bridge tick. Returns whether state changed.
-    pub fn drain(&self, state: &mut State) -> io::Result<bool> {
-        let mut changed = false;
+    /// Process at most 64 datagrams per bridge tick.
+    pub fn drain(&self, state: &mut State) -> io::Result<Drain> {
+        let mut result = Drain::default();
         let mut bytes = [0; MAX_PACKET + 1];
         for _ in 0..MAX_DATAGRAMS {
             match self.socket.recv_from(&mut bytes) {
                 Ok((length, _)) if length <= MAX_PACKET => {
                     let mut updates = [Update::Unchanged; 4];
                     if parse(&bytes[..length], 0, &mut updates).is_some() {
+                        result.traffic = true;
                         for (deck, update) in updates.into_iter().enumerate() {
-                            if let Update::Size(size) = update {
-                                changed |= state.set_selected_loop_size(deck, size);
+                            if let Update::Size(size, count) = update {
+                                result.changed |= state.set_selected_loop_size(deck, size);
+                                result.loop_updates[deck] =
+                                    result.loop_updates[deck].saturating_add(count);
                             }
                         }
                     }
@@ -71,7 +81,7 @@ impl Listener {
                 Err(error) => return Err(error),
             }
         }
-        Ok(changed)
+        Ok(result)
     }
 }
 
@@ -135,7 +145,12 @@ fn parse(bytes: &[u8], depth: usize, updates: &mut [Update; 4]) -> Option<()> {
         }
         _ => return None,
     };
-    updates[deck - 1] = Update::Size(size);
+    let update = &mut updates[deck - 1];
+    let count = match *update {
+        Update::Unchanged => 1,
+        Update::Size(_, count) => count.saturating_add(1),
+    };
+    *update = Update::Size(size, count);
     Some(())
 }
 
@@ -167,7 +182,7 @@ mod tests {
             [
                 Update::Unchanged,
                 Update::Unchanged,
-                Update::Size(Some("8")),
+                Update::Size(Some("8"), 1),
                 Update::Unchanged
             ]
         );
@@ -176,12 +191,13 @@ mod tests {
         bundle.extend_from_slice(&u32::try_from(second.len())?.to_be_bytes());
         bundle.extend_from_slice(&second);
         assert_eq!(parse(&bundle, 0, &mut updates), Some(()));
-        assert_eq!(updates[1], Update::Size(Some("1/4")));
+        assert_eq!(updates[1], Update::Size(Some("1/4"), 1));
         bundle.pop();
         assert_eq!(parse(&bundle, 0, &mut updates), None);
         let unknown = packet("/djay/turntable3/loop/beats", ",f", &3.25_f32.to_be_bytes());
+        let mut updates = [Update::Unchanged; 4];
         assert_eq!(parse(&unknown, 0, &mut updates), Some(()));
-        assert_eq!(updates[2], Update::Size(None));
+        assert_eq!(updates[2], Update::Size(None, 1));
         Ok(())
     }
 
@@ -199,7 +215,9 @@ mod tests {
         listener.socket.peek_from(&mut peek)?;
         listener.socket.set_nonblocking(true)?;
         let mut state = State::default();
-        assert!(listener.drain(&mut state)?);
+        let result = listener.drain(&mut state)?;
+        assert!(result.changed && result.traffic);
+        assert_eq!(result.loop_updates, [0, 0, 0, 1]);
         assert_eq!(state.selected_loop_size(3), Some("8"));
         assert_eq!(state.selected_loop_size(0), None);
         Ok(())

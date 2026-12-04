@@ -86,6 +86,9 @@ pub struct PrototypeArgs {
     /// Optional loopback OSC destination port for the Djay 6 LOOP tile.
     #[arg(long, requires = "midi")]
     pub djay6_osc_port: Option<std::num::NonZeroU16>,
+    /// Experimental: prime unknown loop-size displays on paused decks at startup.
+    #[arg(long, requires_all = ["djay6_assignable", "djay6_osc_port"], conflicts_with_all = ["generate_mapping", "generate_screen_previews", "replay_motor_fixture", "list", "raw"])]
+    pub djay6_osc_loop_refresh: bool,
 }
 
 impl PrototypeArgs {
