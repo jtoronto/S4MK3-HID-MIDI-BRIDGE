@@ -16,6 +16,7 @@ record; they are not evidence of broader physical acceptance.
 
 - [configurable controls](guides/configurable-controls.md)
 - [controls state sync](guides/controls-state-sync.md)
+- [Djay 6 macOS development setup](guides/djay-6-macos-development.md)
 - [jog tension integration](guides/jog-tension-integration.md)
 - [led feedback](guides/led-feedback.md)
 - [screen driver handover](guides/screen-driver-handover.md)
@@ -56,6 +57,8 @@ record; they are not evidence of broader physical acceptance.
 ### research/djay
 
 - [external input software comparison](research/djay/external-input-software-comparison.md)
+- [djay 6 OSC and MIDI feedback: first macOS session](research/djay/osc-session-1-2026-12-01.md)
+- [djay 6 profiles and controls design draft](research/djay/djay-6-profile-draft-2026-12-02.md)
 - [traktor djay comparison](research/djay/traktor-djay-comparison.md)
 
 ### research/hardware
@@ -95,7 +98,9 @@ record; they are not evidence of broader physical acceptance.
 
 ### validation/feedback
 
+- [Djay 6 assignable FX prototype](validation/feedback/djay-6-assignable-fx-prototype-2026-12-02.md)
 - [Djay 6 physical S4 prototype](validation/feedback/djay-6-s4-prototype-2026-12-02.md)
+- [Djay 6 Mixer FX menu and MIDI readback](validation/feedback/djay-6-mixer-fx-menu-2026-12-04.md)
 - [key feedback order validation](validation/feedback/key-feedback-order-validation.md)
 - [led fx state fixes validation](validation/feedback/led-fx-state-fixes-validation.md)
 - [traktor ring capture](validation/feedback/traktor-ring-capture.md)
