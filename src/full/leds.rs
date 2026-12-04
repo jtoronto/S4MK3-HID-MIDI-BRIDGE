@@ -588,6 +588,10 @@ impl ButtonRenderer<'_> {
                     } else {
                         self.palette(Color::White, false)
                     }
+                } else if mixer.selected_slots.is_some()
+                    && self.feedback.active_instant_fx(channel).is_some()
+                {
+                    self.palette(Color::Orange, true)
                 } else {
                     mixer
                         .confirmed_slot(self.feedback, channel)
