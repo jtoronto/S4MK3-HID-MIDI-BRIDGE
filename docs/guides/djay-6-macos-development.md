@@ -1,0 +1,68 @@
+# Djay 6 macOS development build
+
+This Apple Silicon build is for evaluating the verified Djay 6 workflows,
+not a release. It uses its own app and preferences. Quit any other bridge
+before opening it. The existing Djay 5 profile remains the default.
+
+Open **S4 MK3 Bridge Djay 6 Dev** from the development installer. The
+app stores its settings separately in
+`~/Library/Application Support/S4 MK3 Bridge Djay 6 Dev/`.
+
+1. In **Settings → Bridge**, select **Direct HID** and **Djay 6 — Assignable FX (Trial)** while the bridge is stopped. Leave S4 screens enabled, then start the bridge.
+2. Use **Install Djay mapping…** to export this build’s updated mapping
+   under a new filename. In djay, select that new copy for `S4Djay6Assign`.
+   The older mapping lacks the added effect bindings and LED feedback.
+3. Hold **Shift** and press an FX button. The screen separates the current
+   assignment from the highlight. Turn **MOVE** to scroll, press **LOOP**
+   to confirm, or press **MOVE** to cancel. Confirmed choices are saved
+   across bridge restarts; arming is not. Between Unassigned and the four
+   Instant FX slots, the menu follows djay’s order: Filter, Vocalpass,
+   Bandpass, Echo FX, Reverb FX, Gate FX, Noise FX, Crush FX, Macro Drift,
+   Macro Pulse, Macro Freeze, Echo, Reverb, Alarm, and Neural Mix.
+   All 15 were identified by [live MIDI feedback on Deck A](../validation/feedback/djay-6-mixer-fx-menu-2026-12-04.md).
+   Direct MIDI recall has not been exercised for every effect.
+   If you replace a selected Mixer FX slot with another Mixer FX, the
+   bridge recalls the new effect on the decks that still have that slot
+   selected when the save succeeds. The LEDs wait for djay’s feedback.
+4. Tap a Mixer FX button for global recall. Hold it and press a strip’s
+   **ON** for that deck only. For Instant FX, **Shift + ON** arms a deck
+   and a press of the assigned FX button toggles the effect. Release does
+   not toggle it. Mixer FX colors belong to the physical button, not
+   the effect: FILTER is cyan, and FX1–FX4 are red, green, yellow, and
+   blue. Orange overrides the slot color for Instant FX assignments;
+   it identifies the assignment, not an active effect. Hold either
+   Shift to see the four deck targets: orange is armed, dim white is
+   disarmed.
+
+   Without Shift, ON toggles that deck’s Mixer FX. Its light shows the
+   confirmed Mixer FX slot color, bright when enabled and dim when
+   disabled. A Mixer FX selector is bright when all four decks confirm
+   that slot. Deck lights stay dark until both selection and enable state
+   are known. The expanded build needs its new bundled mapping: export
+   under a new filename instead of replacing your existing mapping, then
+   select the new copy for `S4Djay6Assign`. The MIDI-only probe verified
+   Filter and Echo selection and enabled state, without OSC.
+5. Press **HOTCUE** while already on that page to switch cue banks. Hold
+   **REC** and press a cue pad or **PLAY** to pre-trigger. Scheduled start
+   was observed with another deck playing. No Magic Cue bank LED is
+   guessed from button input.
+6. **LOOP** and **MOVE** work over MIDI. To show the selected inactive
+   loop length, enable **Show inactive loop length via OSC** while
+   stopped and configure djay to send to `127.0.0.1` on the same port
+   (default `19100`). The inactive tile reads `OFF` until a length is
+   received; the active tile turns green using MIDI feedback.
+
+The OSC listener is optional. A disabled or unavailable listener does not
+prevent ordinary LOOP/MOVE or the other MIDI controls from working. The
+development build does not add a Magic Cue LED or
+unverified scheduled-action cancellation behavior.
+
+If an assignment save fails, the prior assignment stays in use. Check
+**Diagnostics** for `DJAY6_FX_CONFIG_SAVE_FAILED`. If a saved file is
+invalid at startup, the bridge reports the error and leaves the file intact.
+
+See the [fixed-profile hardware results](../validation/feedback/djay-6-s4-prototype-2026-12-02.md)
+and [assignable FX hardware results](../validation/feedback/djay-6-assignable-fx-prototype-2026-12-02.md)
+for the tested paths and their limits. Those checks used the standalone
+prototypes. The integrated development app has been verified offline,
+not in a new hardware session.

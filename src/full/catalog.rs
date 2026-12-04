@@ -12,17 +12,64 @@ pub const MUTE_FX_FEEDBACK_CHANNEL: u8 = 6;
 pub const MUTE_FX_FEEDBACK_CC: u8 = 9;
 pub const MUTE_FX_BINDING: Binding = note("mute_mode", 4, "mixer.toggleUnmixerMuteFxEnabled", None);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MixerEffect {
     Filter,
     Echo,
+    Reverb,
+    Gate,
+    Noise,
+    Crush,
+    Bandpass,
+    Drift,
+    Pulse,
+    Freeze,
+    Vocalpass,
+    LegacyEcho,
+    LegacyReverb,
+    Alarm,
+    NeuralMix,
 }
 
 impl MixerEffect {
+    pub(super) const ALL: [Self; 15] = [
+        Self::Filter,
+        Self::Echo,
+        Self::Reverb,
+        Self::Gate,
+        Self::Noise,
+        Self::Crush,
+        Self::Bandpass,
+        Self::Drift,
+        Self::Pulse,
+        Self::Freeze,
+        Self::Vocalpass,
+        Self::LegacyEcho,
+        Self::LegacyReverb,
+        Self::Alarm,
+        Self::NeuralMix,
+    ];
+
+    pub(super) const fn feedback_cc(self) -> u8 {
+        40 + self as u8
+    }
     pub(super) const fn parameter(self) -> &'static str {
         match self {
             Self::Filter => "FilterFXFilter",
             Self::Echo => "FilterFXFilterEcho",
+            Self::Reverb => "FilterFXFilterReverb",
+            Self::Gate => "FilterFXFilterGate",
+            Self::Noise => "FilterFXNoiseAlternative",
+            Self::Crush => "FilterFXBitcrusher",
+            Self::Bandpass => "FilterFXBandpassreject",
+            Self::Drift => "FilterFXMacroHydrantLanding",
+            Self::Pulse => "FilterFXMacroRiserStutter",
+            Self::Freeze => "FilterFXMacroCooldownJetStream",
+            Self::Vocalpass => "FilterFXUnmixerInstrumentalFilter",
+            Self::LegacyEcho => "FilterFXEcho",
+            Self::LegacyReverb => "FilterFXReverb",
+            Self::Alarm => "FilterFXAlarm",
+            Self::NeuralMix => "FilterFXUnmixer",
         }
     }
 
@@ -30,6 +77,7 @@ impl MixerEffect {
         let number = match self {
             Self::Filter => 74,
             Self::Echo => 75,
+            _ => 91 + self as u8,
         };
         let target = if per_deck {
             "turntable{deck}.filterFXSelect"
@@ -39,6 +87,14 @@ impl MixerEffect {
         note("mixer_fx_select", number, target, None)
     }
 }
+
+pub(super) const MIXER_ENABLE_CC: u8 = 39;
+pub(super) const MIXER_ENABLE: Binding = note(
+    "mixer_fx_select",
+    92,
+    "turntable{deck}.toggleFilterEnabled",
+    None,
+);
 
 pub(super) const DJAY6_INSTANT: Binding =
     note("mixer_fx_2", 16, "turntable{deck}.instantFx1", None);

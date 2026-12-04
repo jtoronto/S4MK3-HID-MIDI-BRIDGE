@@ -265,9 +265,21 @@ pub struct FullBridge {
 
 pub struct Djay6Profile {
     pub osc_port: Option<std::num::NonZeroU16>,
+    pub assignable: bool,
+    pub fx_config: Option<std::path::PathBuf>,
+}
+
+pub fn validate_djay6_fx_config(path: &std::path::Path) -> anyhow::Result<()> {
+    djay6::validate_config(path)
 }
 
 impl FullBridge {
+    pub fn drain_fx_config(&mut self) {
+        if let Some(mixer) = &mut self.translator.djay6_mixer {
+            mixer.drain_config();
+        }
+    }
+
     pub fn new(
         screens: screens::Output,
         jog_config: jog::Config,
@@ -277,10 +289,10 @@ impl FullBridge {
         djay6: Option<&Djay6Profile>,
     ) -> anyhow::Result<Self> {
         jog_config.validate()?;
-        let port = if djay6.is_some() {
-            crate::midi::DJAY6_PORT_NAME
-        } else {
-            mapping::PORT_NAME
+        let port = match djay6 {
+            Some(profile) if profile.assignable => crate::midi::DJAY6_ASSIGNABLE_PORT_NAME,
+            Some(_) => crate::midi::DJAY6_PORT_NAME,
+            None => mapping::PORT_NAME,
         };
         let osc = djay6.and_then(|profile| profile.osc_port).and_then(|port| {
             match feedback::osc::Listener::bind(port.get()) {
@@ -306,7 +318,11 @@ impl FullBridge {
                 jog_config,
                 vinyl: [jog_config.vinyl_enabled_at_startup; 2],
                 core_midi_addresses: backend == crate::midi_transport::Backend::CoreMidi,
-                djay6_mixer: djay6.map(|_| djay6::Mixer::default()),
+                djay6_mixer: djay6
+                    .map(|profile| {
+                        djay6::Mixer::with_config(profile.assignable, profile.fx_config.as_deref())
+                    })
+                    .transpose()?,
                 ..Translator::default()
             },
             raw: raw::Parser::new()?,
@@ -515,7 +531,7 @@ impl Translator {
                     .context("full button payload must have 22 bytes")
             })
             .transpose()?;
-        self.translate(controls, buttons, output)?;
+        self.translate_with_feedback(controls, buttons, Some(feedback), output)?;
         self.update_tempo_pickup(feedback, now);
         let playback = self.playback_state();
         self.motorized_bend(Some(report), playback, output)?;
@@ -791,6 +807,16 @@ impl Translator {
         buttons: Option<&[u8; 22]>,
         output: &mut Vec<[u8; 3]>,
     ) -> anyhow::Result<()> {
+        self.translate_with_feedback(controls, buttons, None, output)
+    }
+
+    fn translate_with_feedback(
+        &mut self,
+        controls: &[Control],
+        buttons: Option<&[u8; 22]>,
+        feedback: Option<&feedback::FeedbackState>,
+        output: &mut Vec<[u8; 3]>,
+    ) -> anyhow::Result<()> {
         let previous_fx = self.fx_positions;
         let previous_targets = self.fx;
         let previous_shift = self.shifted;
@@ -807,6 +833,7 @@ impl Translator {
             self.held.insert("mixer_fx_filter", Vec::new());
         }
         self.selectors(controls, output);
+        let menu_side = self.use_fx_menu(controls, feedback, output);
         for (side, previous) in previous_targets.into_iter().enumerate() {
             if self.fx[side] != previous {
                 self.fx_pickup[side] = [FxPickup::default(); 6];
@@ -873,6 +900,11 @@ impl Translator {
                     }
                 }
                 Control::Encoder(name, delta) => {
+                    if menu_side.is_some_and(|side| {
+                        matches!(side_name(name), Some((owner, "move_encoder" | "loop_encoder")) if owner == side)
+                    }) {
+                        continue;
+                    }
                     self.encoder(name, delta, output)?;
                 }
                 Control::Jog(name, delta) => {
@@ -1531,7 +1563,7 @@ impl Translator {
     fn release_all(&mut self, output: &mut Vec<[u8; 3]>) {
         self.eq_selecting = false;
         if let Some(mixer) = &mut self.djay6_mixer {
-            *mixer = djay6::Mixer::default();
+            mixer.reset_gestures();
         }
         self.wheels = [None; 2];
         self.touch_decks = [None; 2];

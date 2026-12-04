@@ -3,6 +3,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="S4 MK3 Bridge"
+TRIAL="${S4_BRIDGE_ASSIGNABLE_TRIAL:-0}"
+DEVELOPMENT="${S4_BRIDGE_DJAY6_DEV:-0}"
+if [[ "$DEVELOPMENT" == 1 ]]; then
+    APP_NAME="S4 MK3 Bridge Djay 6 Dev"
+elif [[ "$TRIAL" == 1 ]]; then
+    APP_NAME="S4 MK3 Bridge FX Trial"
+fi
 OUTPUT_DIR="${S4_BRIDGE_OUTPUT_DIR:-$ROOT/dist}"
 APP_VERSION="$(awk -F '"' '/^version = / { print $2; exit }' "$ROOT/Cargo.toml")"
 APP_BUNDLE="$OUTPUT_DIR/$APP_NAME.app"
@@ -12,7 +19,8 @@ for source in "$ROOT"/macos/*.swift; do
     [[ "$source" == "$ROOT/macos/Package.swift" ]] || SWIFT_SOURCES+=("$source")
 done
 BRIDGE_NAME="s4mk3-hid-midi-bridge"
-BRIDGE="$ROOT/target/release/$BRIDGE_NAME"
+BUILD_TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
+BRIDGE="$BUILD_TARGET/release/$BRIDGE_NAME"
 DMG="$OUTPUT_DIR/$APP_NAME-$APP_VERSION-arm64.dmg"
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/s4mk3-app.XXXXXX")"
 STAGED_APP="$STAGING/$APP_NAME.app"
@@ -52,7 +60,7 @@ mkdir -p "$OUTPUT_DIR"
 [[ ! -e "$DMG" ]] || fail "output already exists; preserve it first: $DMG"
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
-MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --locked --release --manifest-path "$ROOT/Cargo.toml"
+MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --locked --release --target-dir "$BUILD_TARGET" --manifest-path "$ROOT/Cargo.toml"
 [[ -x "$BRIDGE" ]] || fail "release bridge was not created: $BRIDGE"
 
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources"
@@ -72,6 +80,15 @@ cp "$ROOT/examples/led-config.json" "$STAGED_APP/Contents/Resources/default-led-
 cp "$ROOT/examples/jog-config.json" "$STAGED_APP/Contents/Resources/default-jog-config.json"
 cp "$ROOT/examples/tension-config.json" "$STAGED_APP/Contents/Resources/default-tension-config.json"
 cp "$ROOT/src/screens/text/LICENSE" "$STAGED_APP/Contents/Resources/S4ScreenSans-LICENSE.txt"
+if [[ "$DEVELOPMENT" == 1 ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.s4mk3.bridge.djay6dev" "$STAGED_APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName $APP_NAME" "$STAGED_APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Add :S4BridgeSupportFolder string $APP_NAME" "$STAGED_APP/Contents/Info.plist"
+elif [[ "$TRIAL" == 1 ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.s4mk3.bridge.fxtrial" "$STAGED_APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName $APP_NAME" "$STAGED_APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Add :S4BridgeSupportFolder string $APP_NAME" "$STAGED_APP/Contents/Info.plist"
+fi
 
 ICONSET="$STAGING/AppIcon.iconset"
 mkdir "$ICONSET"
@@ -104,6 +121,10 @@ check_linked_libraries "$STAGED_APP/Contents/Resources/$BRIDGE_NAME"
 
 "$STAGED_APP/Contents/Resources/$BRIDGE_NAME" \
     --generate-mapping "$STAGED_APP/Contents/Resources/S4 MK3 Bridge.djayMidiMapping" \
+    --jog-config "$STAGED_APP/Contents/Resources/default-jog-config.json"
+
+"$STAGED_APP/Contents/Resources/$BRIDGE_NAME" --djay6-assignable \
+    --generate-mapping "$STAGED_APP/Contents/Resources/Djay 6 Assignable FX.djayMidiMapping" \
     --jog-config "$STAGED_APP/Contents/Resources/default-jog-config.json"
 
 codesign --force --sign - "$STAGED_APP/Contents/Resources/$BRIDGE_NAME"

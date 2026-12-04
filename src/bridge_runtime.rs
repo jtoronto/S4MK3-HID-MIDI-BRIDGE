@@ -166,7 +166,9 @@ fn finish_owned(
         result
     };
     let result = with_cleanup(result, reader.stop(), "reader shutdown");
-    with_cleanup(result, bridge.finish(), "MIDI releases")
+    let result = with_cleanup(result, bridge.finish(), "MIDI releases");
+    bridge.drain_fx_config();
+    result
 }
 
 fn count_feedback(counts: &mut ProbeCounts, received: usize, sent: usize) -> anyhow::Result<()> {

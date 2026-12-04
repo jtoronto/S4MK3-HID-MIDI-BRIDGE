@@ -129,9 +129,11 @@ pub fn bridge(
         args.capture_handle.clone(),
         session.feedback_input.take(),
         args.prototype
-            .djay6
+            .enabled()
             .then_some(crate::full::Djay6Profile {
                 osc_port: args.prototype.djay6_osc_port,
+                assignable: args.prototype.djay6_assignable,
+                fx_config: args.prototype.djay6_fx_config.clone(),
             })
             .as_ref(),
     )

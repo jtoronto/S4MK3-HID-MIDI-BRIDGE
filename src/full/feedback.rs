@@ -47,6 +47,8 @@ pub struct FeedbackState {
     pub fx_values: [[Option<u8>; 6]; 4],
     pub mute_fx: Option<bool>,
     pub(super) stem_fx: [stem_fx::Feedback; 4],
+    pub(super) mixer_enabled: [Option<bool>; 4],
+    mixer_matches: [[bool; super::catalog::MixerEffect::ALL.len()]; 4],
     instant_fx_order: [[Option<usize>; 4]; 4],
     /// A playback output arrived from the mapping during this bridge session.
     pub playback_received: bool,
@@ -67,6 +69,8 @@ impl Default for FeedbackState {
             fx_values: [[None; 6]; 4],
             mute_fx: None,
             stem_fx: [stem_fx::Feedback::default(); 4],
+            mixer_enabled: [None; 4],
+            mixer_matches: [[false; super::catalog::MixerEffect::ALL.len()]; 4],
             instant_fx_order: [[None; 4]; 4],
             playback_received: false,
         }
@@ -74,6 +78,15 @@ impl Default for FeedbackState {
 }
 
 impl FeedbackState {
+    pub(super) fn mixer_effect(&self, deck: usize) -> Option<super::catalog::MixerEffect> {
+        let mut matches = super::catalog::MixerEffect::ALL
+            .into_iter()
+            .zip(self.mixer_matches[deck])
+            .filter_map(|(effect, active)| active.then_some(effect));
+        let effect = matches.next()?;
+        matches.next().is_none().then_some(effect)
+    }
+
     /// Return the most recently activated still-active Instant FX slot (0-3).
     pub fn active_instant_fx(&self, deck: usize) -> Option<usize> {
         self.instant_fx_order.get(deck)?.first().copied().flatten()
@@ -84,6 +97,23 @@ impl FeedbackState {
             return None;
         }
         let deck = usize::from(message.status & 0x0f);
+        if deck < 4 {
+            if message.number == super::catalog::MIXER_ENABLE_CC {
+                return Some(
+                    self.mixer_enabled[deck].replace(message.value != 0)
+                        != Some(message.value != 0),
+                );
+            }
+            if let Some(index) = super::catalog::MixerEffect::ALL
+                .iter()
+                .position(|effect| effect.feedback_cc() == message.number)
+            {
+                let active = message.value != 0;
+                return Some(
+                    std::mem::replace(&mut self.mixer_matches[deck][index], active) != active,
+                );
+            }
+        }
         if let Some(routes) = deck
             .checked_sub(usize::from(stem_fx::FIRST_CHANNEL))
             .and_then(|deck| self.stem_fx.get_mut(deck))

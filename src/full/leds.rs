@@ -214,7 +214,36 @@ impl LedConfig {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Djay6Mixer {
     pub(super) armed: [bool; 4],
-    pub(super) firing: [bool; 4],
+    pub(super) assignments: [Option<FxButtonLight>; 5],
+    pub(super) selected_slots: Option<[Option<usize>; 4]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FxButtonLight {
+    Mixer(super::catalog::MixerEffect),
+    Instant,
+}
+
+const MIXER_SLOT_COLORS: [Color; 5] = [
+    Color::Cyan,
+    Color::Red,
+    Color::Green,
+    Color::Yellow,
+    Color::Blue,
+];
+
+impl Djay6Mixer {
+    pub(super) fn confirmed_slot(&self, feedback: &FeedbackState, deck: usize) -> Option<usize> {
+        let selected = self.selected_slots?;
+        let assignment = Some(FxButtonLight::Mixer(feedback.mixer_effect(deck)?));
+        selected[deck]
+            .filter(|slot| self.assignments[*slot] == assignment)
+            .or_else(|| {
+                self.assignments
+                    .iter()
+                    .position(|entry| *entry == assignment)
+            })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -553,10 +582,19 @@ impl ButtonRenderer<'_> {
             };
             self.set(80 + channel * 4, ext);
             let quick = if let Some(mixer) = self.local.djay6_mixer {
-                if self.local.shifted.contains(&true) && mixer.armed[channel] {
-                    self.palette(Color::Green, true)
+                if self.local.shifted.contains(&true) {
+                    if mixer.armed[channel] {
+                        self.palette(Color::Orange, true)
+                    } else {
+                        self.palette(Color::White, false)
+                    }
                 } else {
-                    0
+                    mixer
+                        .confirmed_slot(self.feedback, channel)
+                        .zip(self.feedback.mixer_enabled[channel])
+                        .map_or(0, |(slot, enabled)| {
+                            self.palette(MIXER_SLOT_COLORS[slot], enabled)
+                        })
                 }
             } else if let Some(effect) = self.feedback.active_instant_fx(channel) {
                 self.palette(
@@ -595,24 +633,26 @@ impl ButtonRenderer<'_> {
     }
 
     fn mixer_effect_buttons(&mut self) {
-        for effect in 0..4 {
-            if let Some(mixer) = self.local.djay6_mixer {
-                let light = match effect {
-                    0 => self.palette(Color::Red, false),
-                    1 => self.palette(
-                        Color::Green,
-                        mixer.firing.into_iter().enumerate().any(|(deck, firing)| {
-                            firing
-                                && self.feedback.notes[deck]
-                                    [usize::from(super::catalog::DJAY6_INSTANT.number)]
-                                .is_some_and(|value| value != 0)
-                        }),
+        if let Some(mixer) = self.local.djay6_mixer {
+            for (index, (assignment, color)) in mixer
+                .assignments
+                .into_iter()
+                .zip(MIXER_SLOT_COLORS)
+                .enumerate()
+            {
+                let light = match assignment {
+                    Some(FxButtonLight::Mixer(_)) => self.palette(
+                        color,
+                        (0..4).all(|deck| mixer.confirmed_slot(self.feedback, deck) == Some(index)),
                     ),
-                    _ => 0,
+                    Some(FxButtonLight::Instant) => self.palette(Color::Orange, true),
+                    None => 0,
                 };
-                self.set(50 + effect, light);
-                continue;
+                self.set(if index == 0 { 54 } else { 49 + index }, light);
             }
+            return;
+        }
+        for effect in 0..4 {
             let color = [Color::Red, Color::Green, Color::Blue, Color::Yellow][effect];
             let mut state = None;
             let mut unknown = false;
@@ -1061,6 +1101,151 @@ mod tests {
                         }
                 );
             }
+        }
+    }
+
+    #[test]
+    fn djay6_mixer_slot_lamps_follow_readback_and_deck_enable() {
+        use super::super::{catalog::MixerEffect, feedback::Message};
+        let config = config();
+        let mut feedback = feedback();
+        let local = LocalState {
+            djay6_mixer: Some(Djay6Mixer {
+                armed: [false; 4],
+                selected_slots: Some([None, Some(3), None, None]),
+                assignments: [
+                    Some(FxButtonLight::Mixer(MixerEffect::Filter)),
+                    Some(FxButtonLight::Mixer(MixerEffect::Echo)),
+                    Some(FxButtonLight::Mixer(MixerEffect::Reverb)),
+                    Some(FxButtonLight::Mixer(MixerEffect::Echo)),
+                    None,
+                ],
+            }),
+            ..LocalState::default()
+        };
+        for (channel, cc, value) in [
+            (0, 41, 127),
+            (0, 39, 127),
+            (1, 41, 127),
+            (1, 39, 0),
+            (2, 42, 127),
+            (3, 39, 127),
+        ] {
+            feedback.apply(
+                Message {
+                    status: 0xb0 | channel,
+                    number: cc,
+                    value,
+                },
+                std::time::Duration::ZERO,
+            );
+        }
+        let report = render_buttons(&config, &feedback, &local);
+        assert_eq!(
+            report[47..51],
+            [
+                Color::Red.base() + config.palette_active_intensity,
+                Color::Yellow.base() + config.palette_inactive_intensity,
+                0,
+                0,
+            ]
+        );
+        for message in [
+            Message {
+                status: 0xb0,
+                number: 41,
+                value: 0,
+            },
+            Message {
+                status: 0xb1,
+                number: 41,
+                value: 0,
+            },
+            Message {
+                status: 0xb0,
+                number: 42,
+                value: 127,
+            },
+            Message {
+                status: 0xb1,
+                number: 42,
+                value: 127,
+            },
+            Message {
+                status: 0xb3,
+                number: 42,
+                value: 127,
+            },
+        ] {
+            feedback.apply(message, std::time::Duration::ZERO);
+        }
+        let report = render_buttons(&config, &feedback, &local);
+        assert_eq!(
+            report[52],
+            Color::Green.base() + config.palette_active_intensity
+        );
+        assert_eq!(
+            report[47],
+            Color::Green.base() + config.palette_active_intensity
+        );
+        assert_eq!(
+            report[48],
+            Color::Green.base() + config.palette_inactive_intensity
+        );
+    }
+
+    #[test]
+    fn djay6_shift_shows_deck_arming_and_orange_marks_instant_assignments() {
+        let config = config();
+        let feedback = feedback();
+        let mut local = LocalState {
+            djay6_mixer: Some(Djay6Mixer {
+                armed: [true, false, true, false],
+                selected_slots: Some([None; 4]),
+                assignments: [
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Filter,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                ],
+            }),
+            ..LocalState::default()
+        };
+        let orange = Color::Orange.base() + config.palette_active_intensity;
+        let white = Color::White.base() + config.palette_inactive_intensity;
+        let normal = render_buttons(&config, &feedback, &local);
+        assert_eq!(normal[47..51], [0; 4]);
+        assert_eq!(
+            normal[51..56],
+            [
+                Color::Red.base() + config.palette_inactive_intensity,
+                Color::Green.base() + config.palette_inactive_intensity,
+                Color::Yellow.base() + config.palette_inactive_intensity,
+                Color::Blue.base() + config.palette_inactive_intensity,
+                Color::Cyan.base() + config.palette_inactive_intensity,
+            ]
+        );
+        if let Some(mixer) = &mut local.djay6_mixer {
+            mixer.assignments[3] = Some(FxButtonLight::Instant);
+        }
+        for shifted in [[true, false], [false, true]] {
+            local.shifted = shifted;
+            let report = render_buttons(&config, &feedback, &local);
+            assert_eq!(report[47..51], [orange, white, orange, white]);
+            assert_eq!(report[53], orange);
+            assert_eq!(report[51..53], normal[51..53]);
+            assert_eq!(report[54..56], normal[54..56]);
         }
     }
 

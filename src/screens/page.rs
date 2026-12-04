@@ -1,4 +1,7 @@
-//! Live-data quadrants and a reactive physical STEMS legend.
+//! Live-data quadrants, physical STEMS legends, and FX assignment selection.
+
+#[path = "fx_assignment.rs"]
+mod fx_assignment;
 
 pub use super::info::{Info, TempoPickup};
 use super::{Frame, HEIGHT, WIDTH, rgb};
@@ -34,6 +37,13 @@ pub struct FxWarning {
 pub enum Page {
     Empty,
     Info(Info),
+    FxAssignment {
+        button: &'static str,
+        current: &'static str,
+        previous: Option<&'static str>,
+        candidate: &'static str,
+        next: Option<&'static str>,
+    },
     Stems {
         shifted: bool,
         pads: [PadState; 8],
@@ -55,7 +65,9 @@ impl Page {
     pub const fn selecting(&self) -> bool {
         match self {
             Self::Info(info) => info.selecting,
-            Self::Empty | Self::Stems { .. } | Self::StemFx { .. } => false,
+            Self::Empty | Self::FxAssignment { .. } | Self::Stems { .. } | Self::StemFx { .. } => {
+                false
+            }
         }
     }
 }
@@ -69,6 +81,16 @@ pub fn render_phase(page: &Page, frame: &mut Frame, bright: bool) {
     let (shifted, pads, fx, backspin) = match page {
         Page::Empty => return,
         Page::Info(info) => return super::info::render(info, frame, bright),
+        Page::FxAssignment {
+            button,
+            current,
+            previous,
+            candidate,
+            next,
+        } => {
+            fx_assignment::render(frame, button, current, *previous, candidate, *next);
+            return;
+        }
         Page::StemFx {
             deck,
             slot,

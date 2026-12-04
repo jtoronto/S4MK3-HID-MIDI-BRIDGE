@@ -58,6 +58,73 @@ pub fn write_djay6(path: &Path, config_path: Option<&Path>) -> Result<()> {
     )
 }
 
+pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result<()> {
+    use super::catalog::{MIXER_ENABLE, MIXER_ENABLE_CC, MixerEffect};
+    let mut mapping = generate_profile(&jog::Config::load(config_path)?, true, true)?;
+    let root = mapping
+        .as_dictionary_mut()
+        .context("mapping root missing")?;
+    root.insert(
+        "endpointName".into(),
+        Value::String(crate::midi::DJAY6_ASSIGNABLE_PORT_NAME.into()),
+    );
+    root.insert(
+        "name".into(),
+        Value::String("Djay 6 — Assignable FX".into()),
+    );
+    let controls = root
+        .get_mut("controls")
+        .and_then(Value::as_array_mut)
+        .context("mapping controls missing")?;
+    let mut addresses = BTreeSet::new();
+    for control in controls.iter_mut() {
+        let entry = control
+            .as_dictionary_mut()
+            .context("mapping control missing")?;
+        let field = |key| -> Result<u8> {
+            Ok(u8::try_from(
+                entry
+                    .get(key)
+                    .and_then(Value::as_unsigned_integer)
+                    .context("mapping MIDI address missing")?,
+            )?)
+        };
+        let (channel, kind, number) = (
+            field("midiChannel")?,
+            field("midiMessageType")?,
+            field("midiData")?,
+        );
+        addresses.insert((channel, kind, number));
+        if channel < 4 {
+            for effect in [
+                super::catalog::MixerEffect::Filter,
+                super::catalog::MixerEffect::Echo,
+            ] {
+                if kind == 1 && number == effect.binding(true).number {
+                    set_mixer_feedback(entry, channel, effect.feedback_cc());
+                }
+            }
+        }
+    }
+    push_deck_bindings(&QUICK_BINDINGS[1..4], controls, &mut addresses)?;
+    push_mixer_effects(controls, &mut addresses, &MixerEffect::ALL[2..], true)?;
+    for channel in 0..4 {
+        let key = MIXER_ENABLE
+            .target
+            .replace(DECK_MARKER, &(channel + 1).to_string());
+        push_control(controls, &mut addresses, MIXER_ENABLE, &key, channel)?;
+        set_mixer_feedback(
+            controls
+                .last_mut()
+                .and_then(Value::as_dictionary_mut)
+                .context("Mixer FX enable entry missing")?,
+            channel,
+            MIXER_ENABLE_CC,
+        );
+    }
+    write_mapping(path, &mapping)
+}
+
 fn write_mapping(path: &Path, mapping: &Value) -> Result<()> {
     let mut output = OpenOptions::new()
         .write(true)
@@ -233,8 +300,8 @@ fn push_djay6_controls(
     addresses: &mut BTreeSet<(u8, u8, u8)>,
 ) -> Result<()> {
     use super::catalog::{
-        DJAY6_INSTANT, DJAY6_JUMP_RESTORES, DJAY6_MAGIC, DJAY6_MIXER_CHANNEL, DJAY6_SCHEDULE_PADS,
-        DJAY6_SCHEDULE_PLAY, MixerEffect,
+        DJAY6_INSTANT, DJAY6_JUMP_RESTORES, DJAY6_MAGIC, DJAY6_SCHEDULE_PADS, DJAY6_SCHEDULE_PLAY,
+        MixerEffect,
     };
     push_deck_bindings(
         &[DJAY6_INSTANT, DJAY6_MAGIC, DJAY6_SCHEDULE_PLAY],
@@ -243,21 +310,53 @@ fn push_djay6_controls(
     )?;
     push_deck_bindings(&DJAY6_SCHEDULE_PADS, controls, addresses)?;
     push_deck_bindings(&DJAY6_JUMP_RESTORES, controls, addresses)?;
-    for effect in [MixerEffect::Filter, MixerEffect::Echo] {
+    push_mixer_effects(
+        controls,
+        addresses,
+        &[MixerEffect::Filter, MixerEffect::Echo],
+        false,
+    )
+}
+
+fn set_mixer_feedback(entry: &mut Dictionary, channel: u8, cc: u8) {
+    let output: Dictionary = [
+        ("midiChannel", channel),
+        ("midiData", cc),
+        ("midiMessageType", 3),
+        ("midiMinValue", 0),
+        ("midiMaxValue", 127),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), Value::Integer(i64::from(value).into())))
+    .collect();
+    entry.insert("output".into(), Value::Dictionary(output));
+}
+
+fn push_mixer_effects(
+    controls: &mut Vec<Value>,
+    addresses: &mut BTreeSet<(u8, u8, u8)>,
+    effects: &[super::catalog::MixerEffect],
+    feedback: bool,
+) -> Result<()> {
+    use super::catalog::DJAY6_MIXER_CHANNEL;
+    for &effect in effects {
         for channel in 0..=DJAY6_MIXER_CHANNEL {
             let binding = effect.binding(channel < DJAY6_MIXER_CHANNEL);
             let key = binding
                 .target
                 .replace(DECK_MARKER, &(channel + 1).to_string());
             push_control(controls, addresses, binding, &key, channel)?;
-            controls
+            let entry = controls
                 .last_mut()
                 .and_then(Value::as_dictionary_mut)
-                .context("Mixer FX mapping entry missing")?
-                .insert(
-                    "actionParameter".into(),
-                    Value::String(effect.parameter().into()),
-                );
+                .context("Mixer FX mapping entry missing")?;
+            entry.insert(
+                "actionParameter".into(),
+                Value::String(effect.parameter().into()),
+            );
+            if feedback && channel < DJAY6_MIXER_CHANNEL {
+                set_mixer_feedback(entry, channel, effect.feedback_cc());
+            }
         }
     }
     Ok(())

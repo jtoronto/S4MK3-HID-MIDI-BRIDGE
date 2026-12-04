@@ -99,10 +99,9 @@ const fn range_label(range: Option<u8>) -> &'static str {
 pub(super) fn render(info: &Info, frame: &mut Frame, bright: bool) {
     let top = super::page::render_headers(info.fx, info.backspin, frame);
     let quadrant_height = (HEIGHT - top) / 2;
-    let inactive_loop = info.inactive_loop_size.map(|size| format!("{size} . OFF"));
     let loop_value = match info.loop_active {
         Some(true) => info.loop_size.unwrap_or("?"),
-        Some(false) => inactive_loop.as_deref().unwrap_or("OFF"),
+        Some(false) => info.inactive_loop_size.unwrap_or("OFF"),
         None => "?",
     };
     for (index, (label, value)) in [

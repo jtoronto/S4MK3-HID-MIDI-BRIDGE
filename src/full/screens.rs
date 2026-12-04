@@ -95,6 +95,13 @@ impl Output {
 pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page; 2] {
     let local = translator.local_led_state();
     std::array::from_fn(|side| {
+        if let Some(page) = translator
+            .djay6_mixer
+            .as_ref()
+            .and_then(|mixer| mixer.menu_page(side))
+        {
+            return page;
+        }
         let deck = translator.decks[side].channel();
         let mut fx = FxWarning {
             deck,
@@ -185,7 +192,7 @@ pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page;
     })
 }
 
-pub fn write_previews(path: &std::path::Path, djay6: bool) -> anyhow::Result<()> {
+pub fn write_previews(path: &std::path::Path, djay6: bool, assignable: bool) -> anyhow::Result<()> {
     use s4mk3_hid_midi_bridge::screens::{Frame, page};
     std::fs::create_dir_all(path)?;
     let mut frame = Frame::default();
@@ -264,6 +271,9 @@ pub fn write_previews(path: &std::path::Path, djay6: bool) -> anyhow::Result<()>
     if djay6 {
         write_djay6_info_previews(path, &mut frame)?;
     }
+    if assignable {
+        write_assignment_preview(path, &mut frame)?;
+    }
     write_stem_fx_previews(path, &mut frame)?;
     write_tempo_pickup_previews(path, &mut frame)?;
     write_fx_previews(path, &mut frame)?;
@@ -271,6 +281,36 @@ pub fn write_previews(path: &std::path::Path, djay6: bool) -> anyhow::Result<()>
     page::stopped(&mut frame);
     frame.write_ppm(&path.join("stopped.ppm"))?;
     Ok(())
+}
+
+fn write_assignment_preview(
+    path: &std::path::Path,
+    frame: &mut s4mk3_hid_midi_bridge::screens::Frame,
+) -> anyhow::Result<()> {
+    use super::Control;
+    let mut translator = Translator {
+        djay6_mixer: Some(super::djay6::Mixer::new(true)),
+        ..Translator::default()
+    };
+    let mut messages = Vec::new();
+    translator.translate(
+        &[
+            Control::Button("left_shift", true),
+            Control::Button("mixer_fx_filter", true),
+        ],
+        None,
+        &mut messages,
+    )?;
+    translator.translate(
+        &[Control::Encoder("left_move_encoder", 2)],
+        None,
+        &mut messages,
+    )?;
+    s4mk3_hid_midi_bridge::screens::page::render(
+        &pages(&translator, &FeedbackState::default())[0],
+        frame,
+    );
+    frame.write_ppm(&path.join("djay6-fx-assignment.ppm"))
 }
 
 fn write_stem_fx_previews(
