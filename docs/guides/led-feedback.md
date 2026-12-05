@@ -101,19 +101,18 @@ mode, leaving the armed Instant FX decks unchanged and ending the flash. Outside
 selection, current source makes ON independently arm/disarm its own deck.
 Only A starts armed; all four can be armed or disarmed. Duplicate held snapshots do
 not repeat either action. Stop/restart clears the local selection latch.
-Filter stays dim cyan at idle, even with inactive_display=dark. Selection keeps
-its bright-cyan/dark flash; selecting a deck or cancelling restores dim cyan.
+Filter stays cyan at the idle backlight level. Selection keeps its
+bright-cyan/dark flash; selecting a deck or cancelling restores idle cyan.
 
 ON lamps are dim white for known normal EQ and dim cyan for known Neural Mix;
-each armed Instant FX deck is bright in that mode color. These four lamps keep
-their requested dim indication even when inactive_display is dark. Unknown EQ
+each armed Instant FX deck is bright in that mode color. Unknown EQ
 state stays dark, rather than claiming normal EQ. Active Instant FX overrides
 the mode color with its slot color (red/green/blue/yellow), on every deck,
 including a previously selected target. The most recently activated still-active
 effect wins; repeated positive feedback does not change this order.
 
 The four central FX buttons aggregate actual feedback from armed decks: any
-known active effect lights its button, all known off allows idle lighting, and
+known active effect lights its button. All known off uses the idle backlight;
 missing feedback without a known active effect stays dark. With no armed decks
 the central buttons stay dark. A hold retains every original deck address until
 release or Stop, including a press made with no targets; later arming cannot
@@ -227,18 +226,15 @@ until Djay actually sends state. Local deck/mode/FX selectors light immediately.
 
 ## Change preferences afterward
 
-Current-source fixed-color Play, Shift, REV and FLX lamps encode the configured
-brightness into the controller's packed intensity format. Known-off REV/FLX
-states instead use `palette_inactive_intensity`, matching JOG's idle backlight;
-real Djay feedback controls their active level through `active_brightness`.
-Shift uses its physical held state. Unknown software state stays dark.
-This correction does not require a new MIDI mapping.
-
-The 0-127 brightness preference is quantized to four hardware steps: 1-31 is
-the dimmest lit level, 32-63 the next, 64-95 the next, and 96-127 the brightest.
-Zero is dark. This avoids interpreting a saved value such as 50 as a native
-intensity byte. REV/FLX idle is the exception above; their active level and
-Play/Shift brightness retain this quantization.
+The macOS development build has two four-position sliders. **Active
+brightness** sets the lit level for both white and color-coded indicators,
+including jog rings. **Idle backlight** sets the level for inactive buttons
+that can show a known idle state. A disabled Djay 6 Mixer FX ON button
+keeps its assigned slot color; missing feedback doesn't light it. On both
+sliders, 0 is the dimmest lit level. Colored idle buttons use one step
+below the selected idle level, but stay lit at the minimum. When both
+sliders match, a confirmed paused deck uses a dark trough so djay's Play
+flash stays visible.
 
 Use `examples/led-config.json` as the editable starting point, or pass your own
 JSON file with `--led-config PATH`. Omit the flag for built-in defaults.
@@ -251,7 +247,6 @@ For example:
 ```json
 {
   "deck_colors": ["red", "blue", "yellow", "purple"],
-  "inactive_display": "dark",
   "palette_active_intensity": 3,
   "mute_color": "magenta"
 }
@@ -265,10 +260,8 @@ For example:
 | `fixed_hotcue_colors` | Eight colors for the optional fixed-slot policy |
 | `stem_colors`, `mute_color` | Stem/solo colors and the engaged-mute color |
 | `stem_mute_bright` | True: bright means muted; false: bright means unmuted, not effective audibility under other solo states |
-| `active_brightness`, `inactive_brightness` | Fixed-color lamp levels, 1-127 active and 0-127 inactive, quantized to four hardware intensity steps; REV/FLX use only the active value |
-| `palette_active_intensity`, `palette_inactive_intensity` | Palette lamp/pad/ring intensities, 0-3; the inactive value also controls REV/FLX idle |
-| `inactive_display` | `dim` or `dark`; applies to software and local inactive indicators |
-| `quantize_mixed` | `dim` or `dark`; bright means all four known deck states are on |
+| `palette_active_intensity`, `palette_inactive_intensity` | Global active and idle levels, 0–3, for white and color-coded indicators |
+| `active_brightness`, `inactive_display`, `inactive_brightness`, `quantize_mixed` | Legacy fields are accepted for compatibility but no longer affect output |
 | `tempo_center_tolerance` | Optional local white center indicator, off by default. With a pickup-enabled mapping, confirmed red mismatch and blue matched center take priority. |
 | `loop_enabled`, `loop_color` | Firmware flashes the whole ring green while looping; exit restores the deck-colored segment. Flash rate is controlled by hardware, not configurable. |
 | `chase_period_ms` | Normal-mode playback revolution period, 250-10000 ms (default 2000); TT uses physical movement instead. |

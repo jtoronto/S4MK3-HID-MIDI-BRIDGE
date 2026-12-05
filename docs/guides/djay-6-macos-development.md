@@ -74,6 +74,12 @@ An active Instant FX lights that deck’s **ON** button orange. When the
 last active Instant FX stops, ON shows the Mixer FX slot color again.
 Holding Shift still shows arming instead.
 
+In the macOS app's **LEDs** settings, **Active brightness** and **Idle
+backlight** control white and colored buttons together. Disabled Mixer FX
+ON buttons keep their slot color at the idle level. Level 0 is the
+dimmest lit level, not Off. Colored idle buttons use one step below the
+slider setting, with a minimum of 0. Apply to save and restart the bridge.
+
 For a first S4 check, try both chords in both button orders, a single
 deck switch, Stems EQ on the named deck, resonance apply and cancel, and
 overlapping Instant FX. This prototype is Direct HID only.

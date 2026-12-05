@@ -1807,6 +1807,18 @@ struct BridgeSettingsView: View {
         JogSettingsView(controller: controller)
     }
 
+    private func ledIntensitySlider(_ title: String, level: Binding<Int>) -> some View {
+        HStack {
+            Slider(value: Binding(
+                get: { Double(level.wrappedValue) },
+                set: { level.wrappedValue = Int($0.rounded()) }
+            ), in: 0...3, step: 1) {
+                Text(title)
+            }
+            Text("\(level.wrappedValue) / 3").monospacedDigit()
+        }
+    }
+
     private var ledTab: some View {
         ScrollView {
             VStack(spacing: 20) {
@@ -1814,17 +1826,11 @@ struct BridgeSettingsView: View {
                     Text("LED preferences apply to the full-controller profile. Minimal MIDI and HID probe keep their original light behavior.")
                         .foregroundColor(.secondary)
                 }
-                section("Brightness and inactive lights") {
-                    NumberRow(title: "Active lamp brightness", value: $controller.leds.activeBrightness, range: 1...127)
-                    NumberRow(title: "Inactive lamp brightness", value: $controller.leds.inactiveBrightness, range: 0...127)
-                    Picker("Inactive display", selection: $controller.leds.inactiveDisplay) {
-                        Text("Dim").tag("dim"); Text("Dark").tag("dark")
-                    }
-                    NumberRow(title: "Active palette intensity", value: $controller.leds.paletteActiveIntensity, range: 0...3)
-                    NumberRow(title: "Inactive palette intensity", value: $controller.leds.paletteInactiveIntensity, range: 0...3)
-                    Picker("Mixed quantize state", selection: $controller.leds.quantizeMixed) {
-                        Text("Dim").tag("dim"); Text("Dark").tag("dark")
-                    }
+                section("Brightness") {
+                    ledIntensitySlider("Active brightness", level: $controller.leds.paletteActiveIntensity)
+                    ledIntensitySlider("Idle backlight", level: $controller.leds.paletteInactiveIntensity)
+                    Text("Applies to both white and color-coded lights. Level 0 is the dimmest lit level.")
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 section("Jog rings") {
                     NumberRow(title: "Chase revolution", value: $controller.leds.chasePeriodMs, range: 250...10000, unit: "ms")

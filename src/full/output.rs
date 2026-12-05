@@ -320,10 +320,7 @@ mod tests {
     #[test]
     fn eq_selection_flashes_cyan_until_selection_or_cancel() {
         // Given a pending selection, even with other inactive lamps set dark.
-        let config = LedConfig {
-            inactive_display: super::super::leds::InactiveDisplay::Dark,
-            ..LedConfig::default()
-        };
+        let config = LedConfig::default();
         let feedback = FeedbackState::default();
         let mut local = LocalState {
             eq_selecting: true,
@@ -532,7 +529,10 @@ mod tests {
         let buttons = render_buttons(&config, &feedback, &LocalState::default());
         // Then stale continuous levels clear, Play remains lit.
         assert!(meter[1..].iter().all(|byte| *byte == 0));
-        assert_eq!(buttons[56], 0x47);
+        assert_eq!(
+            buttons[56],
+            Color::White.base() + config.palette_active_intensity
+        );
     }
 
     #[test]

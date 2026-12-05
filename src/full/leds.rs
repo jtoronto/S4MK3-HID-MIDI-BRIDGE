@@ -94,12 +94,14 @@ pub struct LedConfig {
     pub fixed_hotcue_colors: [Color; 8],
     pub active_brightness: u8,
     pub inactive_brightness: u8,
-    pub inactive_display: InactiveDisplay,
+    #[serde(rename = "inactive_display")]
+    pub(super) _legacy_inactive_display: InactiveDisplay,
     pub palette_active_intensity: u8,
     pub palette_inactive_intensity: u8,
     pub stem_mute_bright: bool,
     pub mute_color: Color,
-    pub quantize_mixed: QuantizeMixed,
+    #[serde(rename = "quantize_mixed")]
+    pub(super) _legacy_quantize_mixed: QuantizeMixed,
     pub tempo_center_tolerance: Option<f32>,
     pub loop_enabled: bool,
     pub loop_color: Color,
@@ -140,12 +142,12 @@ impl Default for LedConfig {
             ],
             active_brightness: 127,
             inactive_brightness: 16,
-            inactive_display: InactiveDisplay::Dim,
+            _legacy_inactive_display: InactiveDisplay::Dark,
             palette_active_intensity: 2,
             palette_inactive_intensity: 0,
             stem_mute_bright: true,
             mute_color: Color::Red,
-            quantize_mixed: QuantizeMixed::Dim,
+            _legacy_quantize_mixed: QuantizeMixed::Dim,
             tempo_center_tolerance: None,
             loop_enabled: true,
             loop_color: Color::Green,
@@ -364,38 +366,20 @@ impl ButtonRenderer<'_> {
         self.report[offset + 1] = value;
     }
 
-    fn palette(&self, color: Color, active: bool) -> u8 {
-        if !active && self.config.inactive_display == InactiveDisplay::Dark {
-            return 0;
-        }
-        color.base().saturating_add(if active {
+    const fn palette(&self, color: Color, active: bool) -> u8 {
+        let intensity = if active {
             self.config.palette_active_intensity
         } else {
-            self.config.palette_inactive_intensity
-        })
+            match color {
+                Color::White => self.config.palette_inactive_intensity,
+                _ => self.config.palette_inactive_intensity.saturating_sub(1),
+            }
+        };
+        color.base() + intensity
     }
 
     fn state_palette(&self, color: Color, value: Option<u8>) -> u8 {
         value.map_or(0, |value| self.palette(color, value != 0))
-    }
-
-    fn state_raw(&self, value: Option<u8>) -> u8 {
-        value.map_or(0, |value| {
-            let brightness = if value != 0 {
-                self.config.active_brightness
-            } else {
-                match self.config.inactive_display {
-                    InactiveDisplay::Dim => self.config.inactive_brightness,
-                    InactiveDisplay::Dark => 0,
-                }
-            };
-            if brightness == 0 {
-                0
-            } else {
-                // Fixed-color lamps also consume NI base + two-bit intensity.
-                Color::White.base() + (brightness >> 5)
-            }
-        })
     }
 
     fn deck_lights(&mut self, side: usize) {
@@ -413,11 +397,18 @@ impl ButtonRenderer<'_> {
         }
         for (offsets, note) in [([55, 66], 0), ([60, 71], 3), ([61, 72], 4)] {
             let state = self.feedback.notes[deck][note];
-            let value = match (note, state) {
-                (3 | 4, Some(0)) => self.palette(Color::White, false),
-                _ => self.state_raw(state),
-            };
-            self.set(offsets[side], value);
+            let play_trough = note == 0
+                && state == Some(0)
+                && self.feedback.playing[deck] == Some(false)
+                && self.config.palette_active_intensity == self.config.palette_inactive_intensity;
+            self.set(
+                offsets[side],
+                if play_trough {
+                    0
+                } else {
+                    self.state_palette(Color::White, state)
+                },
+            );
         }
         for (offsets, mode, color) in [
             ([9, 32], PadMode::Hotcue, color),
@@ -440,7 +431,7 @@ impl ButtonRenderer<'_> {
         // The physical MUTE lamps are white-only; the hue bits cannot make them cyan.
         let mute = match self.feedback.mute_fx {
             Some(true) => self.palette(Color::White, true),
-            Some(false) => Color::White.base() + self.config.palette_inactive_intensity,
+            Some(false) => self.palette(Color::White, false),
             None => 0,
         };
         self.set([58, 69][side], mute);
@@ -468,7 +459,7 @@ impl ButtonRenderer<'_> {
         );
         self.set(
             [59, 70][side],
-            self.state_raw(Some(u8::from(self.local.shifted[side]))),
+            self.palette(Color::White, self.local.shifted[side]),
         );
         self.set(
             [18, 41][side],
@@ -576,7 +567,7 @@ impl ButtonRenderer<'_> {
                 self.palette(Color::White, self.local.fx[1] == channel),
             );
             let ext = if self.feedback.thru[channel] == Some(true) {
-                self.state_raw(Some(127))
+                self.palette(Color::White, true)
             } else {
                 0
             };
@@ -608,12 +599,7 @@ impl ButtonRenderer<'_> {
             } else {
                 self.feedback.eq_mode[channel].map_or(0, |neural| {
                     let color = if neural { Color::Cyan } else { Color::White };
-                    color.base()
-                        + if self.local.quick[channel] {
-                            self.config.palette_active_intensity
-                        } else {
-                            self.config.palette_inactive_intensity
-                        }
+                    self.palette(color, self.local.quick[channel])
                 })
             };
             self.set(46 + channel, quick);
@@ -628,10 +614,7 @@ impl ButtonRenderer<'_> {
         {
             self.palette(Color::White, true)
         } else {
-            match self.config.quantize_mixed {
-                QuantizeMixed::Dim => self.palette(Color::White, false),
-                QuantizeMixed::Dark => 0,
-            }
+            self.palette(Color::White, false)
         };
         self.set(93, quantize);
     }
@@ -684,10 +667,7 @@ impl ButtonRenderer<'_> {
                 ),
             );
         }
-        self.set(
-            54,
-            Color::Cyan.base() + self.config.palette_inactive_intensity,
-        );
+        self.set(54, self.palette(Color::Cyan, false));
     }
 }
 
@@ -729,7 +709,8 @@ mod tests {
             let config = LedConfig {
                 active_brightness: 64,
                 inactive_brightness: 50,
-                inactive_display: inactive,
+                palette_active_intensity: 2,
+                _legacy_inactive_display: inactive,
                 ..config()
             };
             let local = LocalState {
@@ -814,7 +795,13 @@ mod tests {
             inactive_brightness: 50,
             ..config()
         };
-        for (active, expected, idle) in [(false, 0x45, 0), (false, 0x45, 2), (true, 0x47, 0)] {
+        for (active, expected, idle, colored_idle) in [
+            (false, 0x44, 0, 0x04),
+            (false, 0x45, 1, 0x04),
+            (false, 0x46, 2, 0x05),
+            (false, 0x47, 3, 0x06),
+            (true, 0x46, 0, 0x04),
+        ] {
             let config = LedConfig {
                 palette_inactive_intensity: idle,
                 ..config.clone()
@@ -845,17 +832,12 @@ mod tests {
             // Then fixed-color Play/Shift/REV/FLX use NI white-base intensity bytes,
             // not raw MIDI-like brightness values that obscure the mode distinction.
             for offset in [55, 59, 60, 61, 66, 70, 71, 72] {
-                let expected = if !active && [60, 61, 71, 72].contains(&offset) {
-                    Color::White.base() + idle
-                } else {
-                    expected
-                };
                 assert_eq!(report[1 + offset], expected, "lamp payload offset {offset}");
             }
             assert_eq!(report[1 + 16], Color::Red.base() + 2);
             assert_eq!(report[1 + 39], Color::Red.base() + 2);
-            assert_eq!(report[1 + 17], Color::Red.base() + idle);
-            assert_eq!(report[1 + 40], Color::Red.base() + idle);
+            assert_eq!(report[1 + 17], colored_idle);
+            assert_eq!(report[1 + 40], colored_idle);
             // Selecting decks without feedback cannot inherit C/D's REV or FLX state.
             local.decks = [0, 1];
             let unknown = render_buttons(&config, &feedback, &local);
@@ -892,7 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_software_state_renders_dark_and_known_off_dim() {
+    fn known_off_software_state_uses_idle_backlight_but_unknown_stays_dark() {
         let mut feedback = feedback();
         let mut local = LocalState::default();
         feedback.notes[0][0] = Some(0);
@@ -914,7 +896,7 @@ mod tests {
         let mut local = LocalState::default();
         local.decks[0] = 2;
         let report = render_buttons(&config(), &feedback, &local);
-        assert_eq!(report[1 + 55], 0x47);
+        assert_eq!(report[1 + 55], 0x46);
         assert_eq!(report[1 + 12], Color::Red.base());
         assert_eq!(report[1 + 13], Color::Yellow.base() + 2);
     }
@@ -1071,7 +1053,7 @@ mod tests {
     fn quick_on_mode_and_arming_follow_received_eq_feedback() {
         // Given all four known EQ modes and dark inactive preferences.
         let config = LedConfig {
-            inactive_display: InactiveDisplay::Dark,
+            _legacy_inactive_display: InactiveDisplay::Dark,
             ..LedConfig::default()
         };
         let mut feedback = feedback();
@@ -1227,18 +1209,18 @@ mod tests {
             ..LocalState::default()
         };
         let orange = Color::Orange.base() + config.palette_active_intensity;
-        let white = Color::White.base() + config.palette_inactive_intensity;
         let normal = render_buttons(&config, &feedback, &local);
         assert_eq!(normal[47..51], [0; 4]);
         assert_eq!(
             normal[51..56],
             [
-                Color::Red.base() + config.palette_inactive_intensity,
-                Color::Green.base() + config.palette_inactive_intensity,
-                Color::Yellow.base() + config.palette_inactive_intensity,
-                Color::Blue.base() + config.palette_inactive_intensity,
-                Color::Cyan.base() + config.palette_inactive_intensity,
+                Color::Red,
+                Color::Green,
+                Color::Yellow,
+                Color::Blue,
+                Color::Cyan
             ]
+            .map(|color| color.base() + config.palette_inactive_intensity)
         );
         if let Some(mixer) = &mut local.djay6_mixer {
             mixer.assignments[3] = Some(FxButtonLight::Instant);
@@ -1246,6 +1228,7 @@ mod tests {
         for shifted in [[true, false], [false, true]] {
             local.shifted = shifted;
             let report = render_buttons(&config, &feedback, &local);
+            let white = Color::White.base() + config.palette_inactive_intensity;
             assert_eq!(report[47..51], [orange, white, orange, white]);
             assert_eq!(report[53], orange);
             assert_eq!(report[51..53], normal[51..53]);
@@ -1403,20 +1386,36 @@ mod tests {
     }
 
     #[test]
-    fn inactive_dark_preference_applies_to_local_selectors_and_modes() {
-        // Given a preference that differs from default dimming.
+    fn inactive_selectors_stay_backlit_even_with_legacy_dark_preference() {
         let config = LedConfig {
-            inactive_display: InactiveDisplay::Dark,
+            _legacy_inactive_display: InactiveDisplay::Dark,
             ..LedConfig::default()
         };
         // When the initial local state is rendered.
         let report = render_buttons(&config, &FeedbackState::default(), &LocalState::default());
-        // Then inactive deck C, sample mode, and CD mode are actually dark.
-        assert_eq!(report[14], 0);
-        assert_eq!(report[58], 0);
-        assert_eq!(report[18], 0);
+        assert_eq!(report[14], Color::Yellow.base());
+        assert_eq!(report[58], Color::Cyan.base());
+        assert_eq!(report[18], Color::Red.base());
         assert_eq!(report[17], Color::Red.base() + 2);
         assert_eq!(report[13], Color::Red.base() + 2);
+    }
+
+    #[test]
+    fn paused_play_has_distinct_lamp_phases_with_equal_brightness() {
+        let config = LedConfig {
+            palette_active_intensity: 1,
+            palette_inactive_intensity: 1,
+            ..config()
+        };
+        let local = LocalState::default();
+        let mut feedback = feedback();
+        feedback.playing[0] = Some(false);
+        feedback.notes[0][0] = Some(127);
+        assert_eq!(render_buttons(&config, &feedback, &local)[56], 0x45);
+        feedback.notes[0][0] = Some(0);
+        assert_eq!(render_buttons(&config, &feedback, &local)[56], 0);
+        feedback.playing[0] = Some(true);
+        assert_eq!(render_buttons(&config, &feedback, &local)[56], 0x45);
     }
 
     #[test]

@@ -716,6 +716,9 @@ for more detail.
 
 ## Settings: what needs saving or a new mapping?
 
+For LED brightness options available in your build, see the
+[LED settings guide](guides/led-feedback.md#change-preferences-afterward).
+
 | Change | How to apply it |
 | --- | --- |
 | LED colors, brightness, meter appearance | Save preferences while stopped, or Save and restart while running; no mapping export |
