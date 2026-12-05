@@ -80,6 +80,23 @@ ON buttons keep their slot color at the idle level. Level 0 is the
 dimmest lit level, not Off. Colored idle buttons use one step below the
 slider setting, with a minimum of 0. Apply to save and restart the bridge.
 
+### Run a local demo from source
+
+From the repository root on an Apple Silicon Mac with the development
+toolchain, run:
+
+```bash
+demo_dir="$(mktemp -d "${TMPDIR:-/tmp}/s4-djay6-demo.XXXXXX")"
+S4_BRIDGE_DJAY6_DEV=1 S4_BRIDGE_APP_ONLY=1 S4_BRIDGE_OUTPUT_DIR="$demo_dir" \
+  bash macos/build-app.sh &&
+  open "$demo_dir/S4 MK3 Bridge Djay 6 Dev.app"
+```
+
+Quit the previous dev app before opening the demo. The script uses `xcrun`
+to compile the Swift frontend and builds the Rust worker, but skips the
+ZIP and DMG. The demo uses your existing Djay 6 dev preferences and
+doesn't replace your installed app or djay mapping.
+
 For a first S4 check, try both chords in both button orders, a single
 deck switch, Stems EQ on the named deck, resonance apply and cancel, and
 overlapping Instant FX. This prototype is Direct HID only.

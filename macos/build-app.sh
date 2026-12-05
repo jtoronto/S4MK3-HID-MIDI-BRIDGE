@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="S4 MK3 Bridge"
 TRIAL="${S4_BRIDGE_ASSIGNABLE_TRIAL:-0}"
 DEVELOPMENT="${S4_BRIDGE_DJAY6_DEV:-0}"
+APP_ONLY="${S4_BRIDGE_APP_ONLY:-0}"
 if [[ "$DEVELOPMENT" == 1 ]]; then
     APP_NAME="S4 MK3 Bridge Djay 6 Dev"
 elif [[ "$TRIAL" == 1 ]]; then
@@ -57,14 +58,16 @@ PLIST_RELEASE="$(/usr/libexec/PlistBuddy -c 'Print :S4BridgeReleaseVersion' "$RO
 
 mkdir -p "$OUTPUT_DIR"
 [[ ! -e "$APP_BUNDLE" ]] || fail "output already exists; move or remove it first: $APP_BUNDLE"
-[[ ! -e "$DMG" ]] || fail "output already exists; preserve it first: $DMG"
+if [[ "$APP_ONLY" != 1 ]]; then
+    [[ ! -e "$DMG" ]] || fail "output already exists; preserve it first: $DMG"
+fi
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --locked --release --target-dir "$BUILD_TARGET" --manifest-path "$ROOT/Cargo.toml"
 [[ -x "$BRIDGE" ]] || fail "release bridge was not created: $BRIDGE"
 
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources"
-swiftc \
+xcrun --sdk macosx swiftc \
     -parse-as-library \
     -swift-version 5 \
     -target arm64-apple-macos12.0 \
@@ -132,6 +135,9 @@ codesign --force --sign - "$STAGED_APP"
 
 mv "$STAGED_APP" "$APP_BUNDLE"
 printf 'Created %s\n' "$APP_BUNDLE"
+if [[ "$APP_ONLY" == 1 ]]; then
+    exit 0
+fi
 ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$OUTPUT_DIR/$APP_NAME-arm64.zip"
 printf 'Created %s\n' "$OUTPUT_DIR/$APP_NAME-arm64.zip"
 
