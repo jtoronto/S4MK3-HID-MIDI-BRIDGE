@@ -95,6 +95,25 @@ observation. The original on state was restored, the probe exited
 normally, and the temporary mapping and capture were archived together
 in `~/Documents/djay-magic-followup-ftmtyojm/`. No S4 traffic was sent.
 
+### December 5 UTC: below-pad button retest
+
+In an attended receive-only test on paused Deck A, MIDI Out was enabled for
+the isolated D6 Pad Probe. The initial Magic Cue state was on. The operator
+turned it off and back on using the on-screen button below the pads, and
+confirmed that each state held and the Settings switch followed both changes.
+
+| Observation | CC 32 raw bytes | CC 34 raw bytes |
+| --- | --- | --- |
+| Initial on snapshot | `B0 20 7F` | `B0 22 7F` |
+| Below-pad button off | `B0 20 00` | `B0 22 00` |
+| Below-pad button on | `B0 20 7F` | `B0 22 7F` |
+
+The probe sent no MIDI commands and exited normally. This successful cycle
+did not reproduce the earlier missing-off feedback; it does not explain or
+invalidate that observation. The djay version was not independently checked
+in this retest. The task-owned temporary capture is
+`/tmp/djay6-magic-probe.gACLvo/capture.log`; it is not durable evidence.
+
 ## Deck A REC + pad 1, ordinary cues
 
 With the operator confirming muted playback away from an existing practice
