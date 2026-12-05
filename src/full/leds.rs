@@ -255,7 +255,7 @@ pub struct LocalState {
     pub shifted: [bool; 2],
     pub pads: [PadMode; 2],
     /// Zero-based deck targeted by each FX strip.
-    pub fx: [usize; 2],
+    pub fx: [u8; 2],
     /// Independently armed Instant FX targets, A-D.
     pub quick: [bool; 4],
     pub vinyl: [bool; 2],
@@ -279,7 +279,7 @@ pub struct LocalState {
     /// Parameter knobs 1-3 and dry/wet, by physical FX strip.
     pub fx_positions: [[Option<u8>; 4]; 2],
     /// Per-slot acquisition gates, by physical FX strip.
-    pub fx_acquired: [[bool; 6]; 2],
+    pub fx_acquired: [[bool; 6]; 4],
 }
 
 impl Default for LocalState {
@@ -288,7 +288,7 @@ impl Default for LocalState {
             decks: [0, 1],
             shifted: [false; 2],
             pads: [PadMode::Hotcue; 2],
-            fx: [0, 1],
+            fx: [1, 2],
             quick: [true, false, false, false],
             vinyl: [true; 2],
             motor_enabled: [false; 2],
@@ -304,22 +304,27 @@ impl Default for LocalState {
             djay6_mixer: None,
             stem_fx_slot: [None; 2],
             fx_positions: [[None; 4]; 2],
-            fx_acquired: [[false; 6]; 2],
+            fx_acquired: [[false; 6]; 4],
         }
     }
 }
 
 /// Some(true) is mismatched, Some(false) matched, None lacks actual state.
-pub fn fx_pickup(feedback: &FeedbackState, local: &LocalState, side: usize) -> [Option<bool>; 4] {
-    let values = &feedback.fx_values[local.fx[side]];
+pub fn fx_pickup(
+    feedback: &FeedbackState,
+    local: &LocalState,
+    side: usize,
+    deck: usize,
+) -> [Option<bool>; 4] {
+    let values = &feedback.fx_values[deck];
     std::array::from_fn(|knob| {
         let physical = local.fx_positions[side][knob]?;
         if knob < 3 {
             let value = values[knob]?;
-            return Some(!local.fx_acquired[side][knob] && value.abs_diff(physical) > 1);
+            return Some(!local.fx_acquired[deck][knob] && value.abs_diff(physical) > 1);
         }
         if (3..6).any(|slot| {
-            !local.fx_acquired[side][slot]
+            !local.fx_acquired[deck][slot]
                 && values[slot].is_some_and(|value| value.abs_diff(physical) > 1)
         }) {
             Some(true)
@@ -540,14 +545,21 @@ impl ButtonRenderer<'_> {
     }
 
     fn fx_strip(&mut self, side: usize) {
-        let target = self.local.fx[side];
         for effect in 0..4 {
+            let states = (0..4)
+                .filter(|&deck| self.local.fx[side] & (1 << deck) != 0)
+                .filter_map(|deck| {
+                    self.feedback.notes[deck][32 + effect].map(|value| (deck, value))
+                });
+            let state = states
+                .clone()
+                .find(|&(_, value)| value != 0)
+                .or_else(|| states.into_iter().next());
             self.set(
                 [62, 73][side] + effect,
-                self.state_palette(
-                    self.config.deck_colors[target],
-                    self.feedback.notes[target][32 + effect],
-                ),
+                state.map_or(0, |(deck, value)| {
+                    self.palette(self.config.deck_colors[deck], value != 0)
+                }),
             );
         }
     }
@@ -560,11 +572,11 @@ impl ButtonRenderer<'_> {
             );
             self.set(
                 78 + channel * 4,
-                self.palette(Color::White, self.local.fx[0] == channel),
+                self.palette(Color::White, self.local.fx[0] & (1 << channel) != 0),
             );
             self.set(
                 79 + channel * 4,
-                self.palette(Color::White, self.local.fx[1] == channel),
+                self.palette(Color::White, self.local.fx[1] & (1 << channel) != 0),
             );
             let ext = if self.feedback.thru[channel] == Some(true) {
                 self.palette(Color::White, true)
@@ -715,7 +727,7 @@ mod tests {
             };
             let local = LocalState {
                 decks: [2, 3],
-                fx: [3, 2],
+                fx: [8, 4],
                 quick: [false, true, false, false],
                 ..LocalState::default()
             };
@@ -758,25 +770,26 @@ mod tests {
         );
         // When comparison covers matching tolerance, mismatch and incomplete state.
         assert_eq!(
-            fx_pickup(&feedback, &local, 0),
+            fx_pickup(&feedback, &local, 0, 0),
             [Some(false), Some(true), Some(false), None]
         );
         // Acquired controls stay clear while their own feedback echoes lag.
         local.fx_acquired[0][1] = true;
         assert_eq!(
-            fx_pickup(&feedback, &local, 0),
+            fx_pickup(&feedback, &local, 0, 0),
             [Some(false), Some(false), Some(false), None]
         );
         feedback.fx_values[0][5] = Some(64);
-        assert_eq!(fx_pickup(&feedback, &local, 0)[3], Some(false));
+        assert_eq!(fx_pickup(&feedback, &local, 0, 0)[3], Some(false));
         feedback.fx_values[0][4] = Some(0);
         feedback.fx_values[0][5] = None;
-        assert_eq!(fx_pickup(&feedback, &local, 0)[3], Some(true));
+        assert_eq!(fx_pickup(&feedback, &local, 0, 0)[3], Some(true));
         // Then retargeting uses the new deck, never the old matching values.
-        local.fx[0] = 2;
-        assert_eq!(fx_pickup(&feedback, &local, 0), [None; 4]);
-        local.fx[1] = 0;
-        assert_eq!(fx_pickup(&feedback, &local, 1)[1], Some(true));
+        local.fx[0] = 4;
+        assert_eq!(fx_pickup(&feedback, &local, 0, 2), [None; 4]);
+        local.fx[1] = 1;
+        local.fx_acquired[0][1] = false;
+        assert_eq!(fx_pickup(&feedback, &local, 1, 0)[1], Some(true));
     }
 
     fn feedback() -> FeedbackState {
@@ -1044,7 +1057,7 @@ mod tests {
         feedback.notes[0][32] = Some(0);
         let mut local = LocalState::default();
         local.decks[0] = 0;
-        local.fx[0] = 2;
+        local.fx[0] = 5;
         let report = render_buttons(&config(), &feedback, &local);
         assert_eq!(report[1 + 62], Color::Yellow.base() + 2);
     }

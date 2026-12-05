@@ -122,6 +122,21 @@ pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result
             MIXER_ENABLE_CC,
         );
     }
+    for (binding, number) in FX_LEFT_BINDINGS
+        .iter()
+        .filter(|binding| binding.kind == Kind::Absolute)
+        .zip(super::catalog::FX_SNAPSHOT_CC)
+    {
+        push_deck_bindings(
+            &[Binding {
+                number,
+                pickup: false,
+                ..*binding
+            }],
+            controls,
+            &mut addresses,
+        )?;
+    }
     push_resonance_input(controls, &mut addresses)?;
     push_resonance_output(root)?;
     write_mapping(path, &mapping)

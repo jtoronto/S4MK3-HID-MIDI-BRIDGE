@@ -11,6 +11,7 @@ final class NIBridgeTests: XCTestCase {
         XCTAssertEqual(settings.mode, .direct)
         XCTAssertFalse(settings.oscLoopFeedback)
         XCTAssertFalse(settings.oscLoopRefresh)
+        XCTAssertFalse(settings.fxRetargetTakeover)
         XCTAssertEqual(settings.oscLoopPort, 19100)
     }
 
@@ -19,6 +20,7 @@ final class NIBridgeTests: XCTestCase {
         let script = """
         #!/bin/sh
         case " $* " in *" --djay6-assignable "*) ;; *) exit 2;; esac
+        case " $* " in *" --djay6-fx-retarget takeover "*) ;; *) exit 6;; esac
         case " $* " in *" --screens "*) exit 3;; esac
         case " $* " in *" --djay6-osc-port 19102 --djay6-osc-loop-refresh --djay6-fx-config "*"djay6-fx-assignments.json "*) ;; *) exit 5;; esac
         printf '%s\\n' 'S4_BRIDGE_STATUS {"version":1,"state":"ready","profile":"full","backend":"core-midi","readiness":{"hid":true,"midi_input":true,"midi_output":true,"controller_initialized":true},"error":null}'
@@ -30,6 +32,7 @@ final class NIBridgeTests: XCTestCase {
         model.run.profile = .assignableFX
         model.run.limitDuration = true
         model.run.oscLoopFeedback = true
+        model.run.fxRetargetTakeover = true
         model.run.oscLoopRefresh = true
         model.run.oscLoopPort = 19102
         let finished = expectation(description: "offline trial child exits after deferred screen command")
@@ -42,6 +45,7 @@ final class NIBridgeTests: XCTestCase {
         let reloaded = try BridgeController(resourceURL: model.resourceURL, supportURL: model.supportURL, agent: TestNIHardwareAgent())
         XCTAssertTrue(reloaded.run.oscLoopFeedback)
         XCTAssertTrue(reloaded.run.oscLoopRefresh)
+        XCTAssertTrue(reloaded.run.fxRetargetTakeover)
         XCTAssertEqual(reloaded.run.oscLoopPort, 19102)
         withExtendedLifetime(observer) {}
     }

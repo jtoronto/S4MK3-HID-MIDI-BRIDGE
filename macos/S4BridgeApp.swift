@@ -44,6 +44,7 @@ struct RunPreferences: Codable, Equatable {
     var oscLoopFeedback = false
     var oscLoopRefresh = false
     var oscLoopPort = 19100
+    var fxRetargetTakeover = false
 
     var usesAssignableFX: Bool { mode == .direct && profile == .assignableFX }
     var mappingName: String { usesAssignableFX ? "Djay 6 Assignable FX" : "S4 MK3 Bridge" }
@@ -52,7 +53,7 @@ struct RunPreferences: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case mode, profile, limitDuration, durationSeconds, rawReports, logLevel
-        case oscLoopFeedback, oscLoopPort, oscLoopRefresh
+        case oscLoopFeedback, oscLoopPort, oscLoopRefresh, fxRetargetTakeover
     }
 
     init() {}
@@ -68,6 +69,7 @@ struct RunPreferences: Codable, Equatable {
         oscLoopFeedback = try container.decodeIfPresent(Bool.self, forKey: .oscLoopFeedback) ?? false
         oscLoopRefresh = try container.decodeIfPresent(Bool.self, forKey: .oscLoopRefresh) ?? false
         oscLoopPort = try container.decodeIfPresent(Int.self, forKey: .oscLoopPort) ?? 19100
+        fxRetargetTakeover = try container.decodeIfPresent(Bool.self, forKey: .fxRetargetTakeover) ?? false
     }
 
     func validate() throws {
@@ -97,6 +99,7 @@ struct RunPreferences: Codable, Equatable {
         if profile.isFullController {
             arguments += mappingFlags
             if usesAssignableFX {
+                if fxRetargetTakeover { arguments += ["--djay6-fx-retarget", "takeover"] }
                 if oscLoopFeedback {
                     arguments += ["--djay6-osc-port", String(oscLoopPort)]
                     if oscLoopRefresh { arguments.append("--djay6-osc-loop-refresh") }
@@ -1758,6 +1761,10 @@ struct BridgeSettingsView: View {
                         ForEach(BridgeProfile.allCases, id: \.self) { Text($0.title).tag($0) }
                     }.disabled(controller.isBusy || controller.isExporting)
                     if controller.run.usesAssignableFX {
+                        Toggle("Apply FX knobs when changing target decks", isOn: $controller.run.fxRetargetTakeover)
+                            .disabled(controller.isBusy)
+                        Text("Off uses pickup. On applies the current knob positions immediately and can change a live effect’s sound.")
+                            .font(.caption).foregroundColor(.secondary)
                         Text("Enable the S4 screens to use the assignment menu. Confirmed assignments are saved for the next run.")
                             .font(.caption).foregroundColor(.secondary)
                         Toggle("Show inactive loop length via OSC", isOn: $controller.run.oscLoopFeedback)

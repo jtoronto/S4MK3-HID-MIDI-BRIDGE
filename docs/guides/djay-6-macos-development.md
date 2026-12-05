@@ -80,6 +80,23 @@ ON buttons keep their slot color at the idle level. Level 0 is the
 dimmest lit level, not Off. Colored idle buttons use one step below the
 slider setting, with a minimum of 0. Apply to save and restart the bridge.
 
+### FX knob sync
+
+At startup, the assignable Djay 6 profile applies each FX strip's sampled
+knob positions once after djay feedback arrives. The three parameter knobs
+go to every assigned deck, and dry/wet goes to all three slots on each.
+
+Adding or transferring a deck to an FX strip uses pickup by default. Enable
+**Apply FX knobs when changing target decks** in **Bridge operation** to
+apply the physical positions immediately to the newly added deck only. This can
+audibly change an active effect. Try it with audio muted first.
+
+For either sync behavior, use **Install Djay mapping…** to export a fresh
+**Djay 6 — Assignable FX** mapping under a new filename, then select it for
+**S4Djay6Assign** in djay with MIDI Out enabled. Older exports still support
+ordinary pickup but do not have the one-shot sync bindings. Keep your
+existing mapping for rollback.
+
 ### Run a local demo from source
 
 From the repository root on an Apple Silicon Mac with the development

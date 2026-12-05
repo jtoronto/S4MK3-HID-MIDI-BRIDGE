@@ -385,11 +385,12 @@ sources haven't all been verified.
 
 ## Manual FX strips
 
-The two top FX strips each control three manual effect slots on one deck.
+The two top FX strips each control three manual effect slots per assigned deck.
 They are **control targets**, not Traktor-style shared FX audio buses.
 
-1. Press a channel's **FX1** button to target it from the left FX strip, or
-   **FX2** for the right strip.
+1. Press a channel's **FX1** button to add its deck to the left FX strip, or
+   **FX2** to add it to the right strip. Press the same button again to
+   remove it. A strip can control several decks together or be unassigned.
 2. Use strip buttons **1-3** for individual effects.
 3. Hold Shift on the strip's physical side and turn parameter knob 1, 2 or 3
    clockwise for next effects or counterclockwise for previous effects in that
@@ -407,6 +408,8 @@ control even with Shift held.
 
 Defaults are A for the left strip and B for the right. Changing A/C or B/D
 deck focus does not automatically change these targets.
+Each deck can be assigned to only one FX strip. Pressing its other FX
+button moves that deck directly to the new strip without moving any other deck.
 
 ### Pick up a software value without a jump
 
@@ -417,7 +420,7 @@ the software position.
 - A blinking effect button means its parameter knob needs pickup.
 - A blinking strip ON means dry/wet needs pickup.
 - Move toward and through the value shown in Djay until the blink stops.
-- Dry/wet reaches three software slots; each picks up independently. Its
+- Dry/wet reaches three software slots per assigned deck; each picks up independently. Its
   warning clears when all three have been picked up.
 - An `FX SYNC` screen header identifies the affected deck and controls.
   A `?` there means feedback is missing, not a confirmed mismatch.
@@ -425,6 +428,9 @@ the software position.
 After pickup, ordinary knob movement does not flash a new warning while
 Djay returns the updated values. A mouse edit in Djay or a different FX
 target can require pickup again.
+
+For FX startup sync and optional target-change takeover in the macOS Djay 6
+development build, see the [development guide](guides/djay-6-macos-development.md#fx-knob-sync).
 
 The strip's main **ON is not a reliable whole-bank bypass**: it duplicates
 slot 1. Use the individual effect buttons or Djay's UI

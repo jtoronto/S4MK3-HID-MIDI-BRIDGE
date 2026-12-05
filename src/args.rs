@@ -15,6 +15,13 @@ pub enum ReplayFixture {
     Playback,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum FxRetarget {
+    #[default]
+    Pickup,
+    Takeover,
+}
+
 #[derive(Debug, Parser)]
 #[command(version, about, group(clap::ArgGroup::new("jog_context").args(["generate_mapping", "midi", "replay_motor_fixture"])))]
 pub struct Args {
@@ -89,6 +96,9 @@ pub struct PrototypeArgs {
     /// Experimental: prime unknown loop-size displays on paused decks at startup.
     #[arg(long, requires_all = ["djay6_assignable", "djay6_osc_port"], conflicts_with_all = ["generate_mapping", "generate_screen_previews", "replay_motor_fixture", "list", "raw"])]
     pub djay6_osc_loop_refresh: bool,
+    /// Apply physical FX knob positions immediately when a strip changes target.
+    #[arg(long = "djay6-fx-retarget", value_enum, requires_all = ["djay6_assignable", "midi"], conflicts_with_all = ["generate_screen_previews", "replay_motor_fixture"])]
+    pub fx_retarget: Option<FxRetarget>,
 }
 
 impl PrototypeArgs {

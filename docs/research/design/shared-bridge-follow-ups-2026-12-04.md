@@ -46,22 +46,43 @@ waits for the physical knob to cross djay's value, and generated FX controls
 also request native pickup. Changing just the warning won't remove the sweep.
 
 - At startup, after mapping readiness and a valid physical snapshot, apply
-  each strip's three parameter knobs and dry/wet to its current target deck.
-  On a real target change, apply that strip's cached positions to the new
-  target only. Dry/wet must reach all three software slots. Never send a
+  each strip's three parameter knobs and dry/wet to its assigned decks.
+  When takeover is enabled, adding a deck applies the strip's cached
+  positions only to that deck. Dry/wet must reach all three slots per deck. Never send a
   guessed value for an unsampled knob; do not resend unchanged positions
   on ordinary reports or overwrite later mouse edits with a periodic sync.
 - Verify a write path that really applies the snapshot without being caught
   by bridge or djay pickup. If that requires a mapping revision, keep old
   mappings intact and surface the requirement through the install warning.
-  Keep shifted effect browsing separate from parameter writes. If both
-  strips target the same deck, apply writes in a deterministic order and
-  avoid a continuous tug-of-war; the last explicit retarget wins while the
-  other strip is idle.
+  Keep shifted effect browsing separate from parameter writes. Each deck
+  can belong to only one strip; pressing the other FX button transfers
+  just that deck and follows the receiving strip's pickup or takeover policy.
 - Test both launch orders, djay starting with wet at zero, all three wet
-  slots, both strips, same-deck targeting, and retarget while an effect is
-  active. Confirm actual djay values and warning clearance by feedback.
+  slots, multi-deck groups on both strips, exclusive transfers between strips,
+  and adding a deck while an effect is active. Confirm actual djay values
+  and warning clearance by feedback.
   An immediate wet change on retarget can be audible; document that behavior.
+
+### December 5, 2026: Deck A MIDI-only probe
+
+With Deck A paused and muted, an isolated virtual MIDI mapping tested
+one-shot writes from the same reported parameter baseline, 127. No S4
+traffic was used.
+
+| Trial | Sent (hex) | djay readback (hex) |
+| --- | --- | --- |
+| Slot 1 parameter, pickup enabled | `B0 20 64` | `B0 20 64` |
+| Slot 1 parameter, pickup flag omitted | `B0 28 64` | `B0 20 64` |
+| Dry/wet fan-out, pickup flag omitted | `B0 2B 60`, `B0 2C 60`, `B0 2D 60` | `B0 23 60`, `B0 24 60`, `B0 25 60` |
+
+Both parameter writes reached 100. All three dry/wet slots moved from
+127 to 96 with one MIDI message per slot. This confirms the direct
+write path, not that removing pickup is necessary. The probe did not
+test cold startup, retargeting, or other decks.
+
+The operator confirmed switching back to the usual mapping. The
+capture shows all three wet values restored to 127; the last parameter
+readback was 64, one MIDI step above the initial 63.
 
 ## 3. Warn when the selected profile has no matching mapping
 

@@ -106,27 +106,7 @@ pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page;
             return page;
         }
         let deck = translator.decks[side].channel();
-        let mut fx = FxWarning {
-            deck,
-            ..FxWarning::default()
-        };
-        for strip in 0..2 {
-            if local.fx[strip] != usize::from(deck) {
-                continue;
-            }
-            for (knob, mismatch) in super::leds::fx_pickup(feedback, &local, strip)
-                .into_iter()
-                .enumerate()
-            {
-                match mismatch {
-                    Some(true) => fx.mismatch[strip] |= 1 << knob,
-                    None if local.fx_positions[strip][knob].is_some() => {
-                        fx.unknown[strip] |= 1 << knob;
-                    }
-                    Some(false) | None => {}
-                }
-            }
-        }
+        let fx = fx_warning(feedback, &local, deck);
         let backspin = translator.backspin_deck(side);
         if let Some(slot) = local.stem_fx_slot[side] {
             let routing = feedback.stem_fx[usize::from(deck)];
@@ -193,6 +173,28 @@ pub(super) fn pages(translator: &Translator, feedback: &FeedbackState) -> [Page;
             }
         }
     })
+}
+
+fn fx_warning(feedback: &FeedbackState, local: &super::leds::LocalState, deck: u8) -> FxWarning {
+    let mut warning = FxWarning {
+        deck,
+        ..FxWarning::default()
+    };
+    if let Some(strip) = local.fx.iter().position(|mask| mask & (1 << deck) != 0) {
+        for (knob, mismatch) in super::leds::fx_pickup(feedback, local, strip, usize::from(deck))
+            .into_iter()
+            .enumerate()
+        {
+            match mismatch {
+                Some(true) => warning.mismatch[strip] |= 1 << knob,
+                None if local.fx_positions[strip][knob].is_some() => {
+                    warning.unknown[strip] |= 1 << knob;
+                }
+                Some(false) | None => {}
+            }
+        }
+    }
+    warning
 }
 
 pub fn write_previews(path: &std::path::Path, djay6: bool, assignable: bool) -> anyhow::Result<()> {
@@ -425,7 +427,7 @@ fn write_backspin_previews(
     ] {
         let mut translator = Translator {
             decks: [super::Deck::C, super::Deck::B],
-            fx: [super::Deck::A; 2],
+            fx: [super::Deck::A.bit(), 0],
             fx_positions: [[Some(0); 4]; 2],
             pads: [mode; 2],
             ..Translator::default()
@@ -495,7 +497,7 @@ fn write_backspin_previews(
         if has_fx {
             feedback.fx_values[0] = [Some(127); 6];
         } else {
-            translator.fx = [super::Deck::B; 2];
+            translator.fx = [0, super::Deck::B.bit()];
         }
         page::render(&pages(&translator, &feedback)[0], frame);
         frame.write_ppm(&path.join(format!("{name}.ppm")))?;
@@ -511,7 +513,7 @@ fn write_fx_previews(
     for (name, mode) in [("info", PadMode::Hotcue), ("stems", PadMode::Stems)] {
         for known in [false, true] {
             let mut translator = Translator {
-                fx: [super::Deck::A; 2],
+                fx: [super::Deck::A.bit(), 0],
                 fx_positions: [[Some(0); 4]; 2],
                 pads: [mode; 2],
                 ..Translator::default()

@@ -133,13 +133,13 @@ fn fx_warnings_follow_target_decks_on_info_and_stems_without_cached_value_replay
         Control::Slider("fx2_dry_wet", 1.0),
     ])?;
     let mut feedback = FeedbackState::default();
-    feed(&mut feedback, &[0xb2, 32, 127, 35, 0, 36, 0, 37, 0]);
-    // When both strips target hidden C, then no stale values are replayed.
+    feed(&mut feedback, &[0xb2, 32, 127, 0xb3, 35, 0, 36, 0, 37, 0]);
+    // When both strips target hidden decks, then no stale values are replayed.
     let mut output = Vec::new();
     translator.translate(
         &[
             Control::Button("mixer_ch3_fx1", true),
-            Control::Button("mixer_ch3_fx2", true),
+            Control::Button("mixer_ch4_fx2", true),
         ],
         None,
         &mut output,
@@ -149,20 +149,27 @@ fn fx_warnings_follow_target_decks_on_info_and_stems_without_cached_value_replay
         anyhow::bail!("expected info");
     };
     assert_eq!(info.fx.mismatch, [0; 2]);
-    translator.decks[0] = Deck::C;
+    translator.decks = [Deck::C, Deck::D];
     for mode in [PadMode::Hotcue, PadMode::Stems] {
-        translator.pads[0] = mode;
-        let warning = match pages(&translator, &feedback)[0] {
-            Page::Info(info) => info.fx,
-            Page::Stems { fx, .. } => fx,
-            Page::Empty | Page::StemFx { .. } | Page::FxAssignment { .. } | Page::Settings(_) => {
-                anyhow::bail!("expected deck page")
-            }
-        };
-        // Then the visible deck owns both strips' parameter and dry/wet warnings.
-        assert_eq!(warning.deck, 2);
-        assert_eq!(warning.mismatch, [1, 8]);
-        assert_eq!(warning.unknown, [0; 2]);
+        translator.pads = [mode; 2];
+        for (page, (deck, mismatch)) in pages(&translator, &feedback)
+            .into_iter()
+            .zip([(2, [1, 0]), (3, [0, 8])])
+        {
+            let warning = match page {
+                Page::Info(info) => info.fx,
+                Page::Stems { fx, .. } => fx,
+                Page::Empty
+                | Page::StemFx { .. }
+                | Page::FxAssignment { .. }
+                | Page::Settings(_) => {
+                    anyhow::bail!("expected deck page")
+                }
+            };
+            assert_eq!(warning.deck, deck);
+            assert_eq!(warning.mismatch, mismatch);
+            assert_eq!(warning.unknown, [0; 2]);
+        }
     }
     Ok(())
 }
@@ -488,7 +495,7 @@ fn backspin_projects_original_owner_across_deck_and_page_switches_and_coexists_w
         // Given a physical wheel on its initial deck with an FX mismatch on the switched deck.
         let mut translator = Translator::default();
         translator.decks[side] = initial_deck;
-        translator.fx = [switched_deck; 2];
+        translator.fx = [switched_deck.bit(), 0];
         translator.observe_analog(&[Control::Slider("fx1_knob_1", 0.0)])?;
         let mut feedback = FeedbackState::default();
         feed(

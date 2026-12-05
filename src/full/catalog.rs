@@ -383,6 +383,8 @@ pub const FX_BROWSE_BINDINGS: &[Binding; 3] = &[
 ];
 
 /// Left strip suffixes are shared by button and knob event families.
+pub(super) const FX_SNAPSHOT_CC: [u8; 6] = [104, 105, 106, 107, 108, 109];
+
 pub const FX_LEFT_BINDINGS: &[Binding] = &[
     note("fx_on", 32, "turntable{deck}.fxActive", None),
     note(
