@@ -3,6 +3,7 @@
 mod backspin;
 pub mod catalog;
 mod djay6;
+mod favorites;
 pub mod feedback;
 pub mod jog;
 pub mod leds;
@@ -342,6 +343,12 @@ impl FullBridge {
             connection,
             translator: Translator {
                 jog_config,
+                settings: settings::Settings::load(
+                    djay6
+                        .filter(|profile| profile.assignable)
+                        .and_then(|profile| profile.fx_config.as_ref())
+                        .map(|path| path.with_extension("deck-fx-selection.json")),
+                )?,
                 vinyl: [jog_config.vinyl_enabled_at_startup; 2],
                 core_midi_addresses: backend == crate::midi_transport::Backend::CoreMidi,
                 fx_sync: FxSync {
@@ -895,15 +902,7 @@ impl Translator {
         let menu_side = self.use_fx_menu(controls, feedback, output);
         self.rebase_fx(previous_targets, previous_shift, previous_fx);
         self.move_selection(controls);
-        // Preview must be held before a simultaneous Browse turn, regardless
-        // of the descriptor's item order.
-        for control in controls {
-            if let Control::Button(name, true) = control
-                && is_preview(name)
-            {
-                self.press(name, output)?;
-            }
-        }
+        self.press_preview_first(controls, output)?;
         if let Some(payload) = buttons {
             self.front_panel(payload, output)?;
         }
@@ -937,7 +936,13 @@ impl Translator {
                         && binding.number % 8 < 3
                         && self.shifted[side]
                     {
-                        self.browse_fx(side, usize::from(binding.number % 8), value, output)?;
+                        self.browse_fx(
+                            side,
+                            usize::from(binding.number % 8),
+                            value,
+                            feedback,
+                            output,
+                        )?;
                         continue;
                     }
                     for (binding, channel) in routes {
@@ -1078,6 +1083,7 @@ impl Translator {
         side: usize,
         slot: usize,
         value: u8,
+        feedback: Option<&feedback::FeedbackState>,
         output: &mut Vec<[u8; 3]>,
     ) -> anyhow::Result<()> {
         // Four MIDI position units per effect retain sub-step movement
@@ -1089,7 +1095,15 @@ impl Translator {
             .into_iter()
             .filter(|deck| self.fx[side] & deck.bit() != 0)
         {
-            self.fx_pickup[usize::from(deck.channel())][slot] = FxPickup::default();
+            let channel = usize::from(deck.channel());
+            if self.settings.favorites {
+                if let Some(index) = feedback.and_then(|f| f.favorites[channel][slot].step(steps)) {
+                    self.fx_pickup[channel][slot] = FxPickup::default();
+                    pulse(favorites::address(channel, slot, index), output);
+                }
+                continue;
+            }
+            self.fx_pickup[channel][slot] = FxPickup::default();
             relative(
                 Address {
                     channel: deck.channel() + 8,
@@ -1098,6 +1112,22 @@ impl Translator {
                 steps,
                 output,
             )?;
+        }
+        Ok(())
+    }
+
+    fn press_preview_first(
+        &mut self,
+        controls: &[Control],
+        output: &mut Vec<[u8; 3]>,
+    ) -> anyhow::Result<()> {
+        // Preview must be held before a simultaneous Browse turn.
+        for control in controls {
+            if let Control::Button(name, true) = control
+                && is_preview(name)
+            {
+                self.press(name, output)?;
+            }
         }
         Ok(())
     }
@@ -1692,7 +1722,7 @@ impl Translator {
 
     fn release_all(&mut self, output: &mut Vec<[u8; 3]>) {
         self.eq_selecting = false;
-        self.settings = settings::Settings::default();
+        self.settings.reset_gestures();
         if let Some(mixer) = &mut self.djay6_mixer {
             mixer.reset_gestures();
         }

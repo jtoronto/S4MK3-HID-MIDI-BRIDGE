@@ -69,6 +69,11 @@ pub enum SettingsPage {
         deck: u8,
         stems_eq: Option<bool>,
         global: bool,
+        fx_selected: bool,
+        favorites: bool,
+    },
+    DeckFx {
+        favorites: bool,
     },
     Resonance {
         reported: Option<u8>,

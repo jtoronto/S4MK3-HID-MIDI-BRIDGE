@@ -429,7 +429,8 @@ After pickup, ordinary knob movement does not flash a new warning while
 Djay returns the updated values. A mouse edit in Djay or a different FX
 target can require pickup again.
 
-For FX startup sync and optional target-change takeover in the macOS Djay 6
+For optional [Favorites browsing](guides/djay-6-macos-development.md#browse-favorite-deck-effects),
+FX startup sync, and optional target-change takeover in the macOS Djay 6
 development build, see the [development guide](guides/djay-6-macos-development.md#fx-knob-sync).
 
 The strip's main **ON is not a reliable whole-bank bypass**: it duplicates

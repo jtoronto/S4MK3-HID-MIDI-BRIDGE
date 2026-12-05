@@ -843,7 +843,6 @@ pub(super) fn validate_config(path: &Path) -> anyhow::Result<()> {
 }
 
 fn save_config(path: &Path, chosen: [usize; 5]) -> anyhow::Result<()> {
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     // Never replace a malformed file, including one edited after startup.
     load_config(path)?;
     let config = FxConfig {
@@ -851,6 +850,11 @@ fn save_config(path: &Path, chosen: [usize; 5]) -> anyhow::Result<()> {
         choices: chosen.map(|index| CHOICE_KEYS[index].to_owned()),
     };
     let bytes = serde_json::to_vec_pretty(&config)?;
+    write_config_atomically(path, &bytes)
+}
+
+pub(super) fn write_config_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -877,7 +881,7 @@ fn save_config(path: &Path, chosen: [usize; 5]) -> anyhow::Result<()> {
         }
     };
     let result = (|| -> anyhow::Result<()> {
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&temp, path)?;

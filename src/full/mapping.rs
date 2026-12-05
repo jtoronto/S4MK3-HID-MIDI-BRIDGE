@@ -138,8 +138,42 @@ pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result
         )?;
     }
     push_resonance_input(controls, &mut addresses)?;
+    push_favorites(controls, &mut addresses)?;
     push_resonance_output(root)?;
     write_mapping(path, &mapping)
+}
+
+fn push_favorites(controls: &mut Vec<Value>, addresses: &mut BTreeSet<(u8, u8, u8)>) -> Result<()> {
+    use super::favorites;
+    for deck in 0..4 {
+        for slot in 0..3 {
+            let key = format!("turntable{}.fx{}SelectFavorite", deck + 1, slot + 1);
+            for index in 0..favorites::COUNT {
+                let address = favorites::address(deck, slot, index);
+                push_control(
+                    controls,
+                    addresses,
+                    super::catalog::note("favorite_fx", address.number, "", None),
+                    &key,
+                    address.channel,
+                )?;
+                let entry = controls
+                    .last_mut()
+                    .and_then(Value::as_dictionary_mut)
+                    .context("favorite mapping entry missing")?;
+                // Djay recognizes the binding but does not select a favorite if zero is omitted.
+                entry.insert(
+                    "actionParameter".into(),
+                    Value::Integer(i64::from(index).into()),
+                );
+                set_mixer_feedback(entry, address.channel, address.number);
+                if let Some(output) = entry.get_mut("output").and_then(Value::as_dictionary_mut) {
+                    output.insert("midiMinValue".into(), Value::Real(1.0));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn push_resonance_input(
@@ -931,6 +965,36 @@ mod tests {
         let mut bytes = Vec::new();
         plist::to_writer_xml(&mut bytes, &mapping).context("serialize generated mapping")?;
         plist::from_reader(Cursor::new(bytes)).context("parse serialized mapping")
+    }
+
+    #[test]
+    fn favorite_bindings_serialize_explicit_zero_for_every_first_favorite() -> Result<()> {
+        let mut controls = Vec::new();
+        push_favorites(&mut controls, &mut BTreeSet::new())?;
+        let mut bytes = Vec::new();
+        Value::Array(controls).to_writer_xml(&mut bytes)?;
+        let parsed: Value = plist::from_reader(Cursor::new(bytes))?;
+        let controls = parsed.as_array().context("favorite controls")?;
+        for deck in 1..=4 {
+            for slot in 1..=3 {
+                let key = format!("turntable{deck}.fx{slot}SelectFavorite");
+                let mut parameters = controls
+                    .iter()
+                    .filter(|control| {
+                        field(control, "keyPath").and_then(Value::as_string) == Some(&key)
+                    })
+                    .map(|control| {
+                        field(control, "actionParameter").and_then(Value::as_unsigned_integer)
+                    });
+                assert!(
+                    parameters
+                        .by_ref()
+                        .eq((0..u64::from(super::super::favorites::COUNT)).map(Some)),
+                    "{key}"
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

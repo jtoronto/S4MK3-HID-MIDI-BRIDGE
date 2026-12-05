@@ -14,6 +14,7 @@ pub(super) fn render(page: SettingsPage, frame: &mut Frame) {
     let title = match page {
         SettingsPage::Root { .. } => "SETTINGS",
         SettingsPage::Resonance { .. } => "GLOBAL / FILTER RESONANCE",
+        SettingsPage::DeckFx { .. } => "GLOBAL / DECK FX SELECTION",
     };
     frame.text(MARGIN, 10, title, 2, PRIMARY);
     frame.rect(MARGIN, 37, CONTENT, 1, BORDER);
@@ -22,6 +23,8 @@ pub(super) fn render(page: SettingsPage, frame: &mut Frame) {
             deck,
             stems_eq,
             global,
+            fx_selected,
+            favorites,
         } => {
             let deck = ["A", "B", "C", "D"]
                 .get(usize::from(deck))
@@ -33,9 +36,30 @@ pub(super) fn render(page: SettingsPage, frame: &mut Frame) {
                 None => "UNKNOWN",
             };
             frame.text(MARGIN, 45, &format!("DECK {deck}"), 2, SECONDARY);
-            row(frame, 66, &format!("STEMS EQ  {state}"), !global);
+            row(
+                frame,
+                66,
+                &format!("STEMS EQ  {state}"),
+                !global && !fx_selected,
+            );
             frame.text(MARGIN, 102, "GLOBAL", 2, SECONDARY);
-            row(frame, GLOBAL_ROW, "FILTER RESONANCE", global);
+            row(
+                frame,
+                GLOBAL_ROW,
+                "FILTER RESONANCE",
+                global && !fx_selected,
+            );
+            let mode = if favorites { "FAVORITES" } else { "ALL" };
+            row(
+                frame,
+                GLOBAL_ROW + ROW_HEIGHT + 4,
+                &format!("DECK FX SELECTION  {mode}"),
+                fx_selected,
+            );
+        }
+        SettingsPage::DeckFx { favorites } => {
+            row(frame, 66, "ALL", !favorites);
+            row(frame, 102, "FAVORITES", favorites);
         }
         SettingsPage::Resonance {
             reported,
@@ -80,6 +104,10 @@ pub(super) fn render(page: SettingsPage, frame: &mut Frame) {
             }
         }
     }
+    footer(frame);
+}
+
+fn footer(frame: &mut Frame) {
     frame.rect(MARGIN, FOOTER, CONTENT, 1, BORDER);
     frame.centered_text(
         WIDTH / 2,

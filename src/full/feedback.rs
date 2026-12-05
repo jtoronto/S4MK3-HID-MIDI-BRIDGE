@@ -40,6 +40,7 @@ pub struct FeedbackState {
     /// Whether Djay's Neural Mix EQ mode is enabled, independently per deck.
     pub eq_mode: [Option<bool>; 4],
     pub(super) resonance: Option<u8>,
+    pub(super) favorites: [[super::favorites::Selection; 3]; 4],
     /// Confirmed per-deck THRU mode, not the global DVS-enable setting.
     pub thru: [Option<bool>; 4],
     /// Explicit Internal mode output; false THRU alone can also mean DVS.
@@ -66,6 +67,7 @@ impl Default for FeedbackState {
             playing: [None; 4],
             eq_mode: [None; 4],
             resonance: None,
+            favorites: Default::default(),
             thru: [None; 4],
             internal: [None; 4],
             fx_values: [[None; 6]; 4],
@@ -97,6 +99,9 @@ impl FeedbackState {
     fn apply_control(&mut self, message: Message) -> Option<bool> {
         if message.status & 0xf0 != 0xb0 {
             return None;
+        }
+        if let Some(changed) = super::favorites::apply(&mut self.favorites, message) {
+            return Some(changed);
         }
         let deck = usize::from(message.status & 0x0f);
         if message.status == 0xb0 | super::settings::CHANNEL

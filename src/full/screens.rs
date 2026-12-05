@@ -301,6 +301,8 @@ fn write_settings_previews(
                 deck: 2,
                 stems_eq: Some(true),
                 global: false,
+                fx_selected: false,
+                favorites: false,
             },
         ),
         (
@@ -309,8 +311,11 @@ fn write_settings_previews(
                 deck: 0,
                 stems_eq: Some(false),
                 global: true,
+                fx_selected: false,
+                favorites: false,
             },
         ),
+        ("settings-deck-fx", SettingsPage::DeckFx { favorites: true }),
         (
             "resonance-unknown",
             SettingsPage::Resonance {

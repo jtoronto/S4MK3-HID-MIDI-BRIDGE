@@ -2,6 +2,7 @@ use super::{
     Address, Control, Deck, Translator, catalog, feedback::FeedbackState, pulse, side_name,
 };
 use s4mk3_hid_midi_bridge::screens::page::{Page, SettingsPage};
+use std::path::PathBuf;
 use std::time::Duration;
 
 const FAST_TURN_WINDOW: Duration = Duration::from_millis(55);
@@ -29,6 +30,8 @@ pub(super) struct Settings {
     held: [[bool; 2]; 2],
     chord: [bool; 2],
     menu: Option<Menu>,
+    pub(super) favorites: bool,
+    preference: Option<PathBuf>,
 }
 
 struct Menu {
@@ -42,6 +45,10 @@ enum Level {
     Root {
         global: bool,
     },
+    FxRow,
+    DeckFx {
+        favorites: bool,
+    },
     Resonance {
         edit: Option<u8>,
         last_turn: Option<(Duration, i32)>,
@@ -49,6 +56,29 @@ enum Level {
 }
 
 impl Settings {
+    pub(super) fn load(preference: Option<PathBuf>) -> anyhow::Result<Self> {
+        let favorites = if let Some(path) = &preference {
+            match std::fs::read(path) {
+                Ok(bytes) => serde_json::from_slice(&bytes)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            false
+        };
+        Ok(Self {
+            favorites,
+            preference,
+            ..Self::default()
+        })
+    }
+
+    pub(super) fn reset_gestures(&mut self) {
+        self.menu = None;
+        self.held = Default::default();
+        self.chord = Default::default();
+    }
+
     pub(super) fn side(&self) -> Option<usize> {
         self.menu.as_ref().map(|menu| menu.side)
     }
@@ -61,11 +91,14 @@ impl Settings {
     ) -> Option<Page> {
         let menu = self.menu.as_ref().filter(|menu| menu.side == side)?;
         Some(Page::Settings(match menu.level {
-            Level::Root { global } => SettingsPage::Root {
+            Level::Root { .. } | Level::FxRow => SettingsPage::Root {
                 deck: menu.deck.channel(),
                 stems_eq: feedback.eq_mode[usize::from(menu.deck.channel())],
-                global,
+                global: matches!(menu.level, Level::Root { global: true }),
+                fx_selected: matches!(menu.level, Level::FxRow),
+                favorites: self.favorites,
             },
+            Level::DeckFx { favorites } => SettingsPage::DeckFx { favorites },
             Level::Resonance { edit, .. } => SettingsPage::Resonance {
                 reported: feedback.resonance,
                 edit,
@@ -92,14 +125,31 @@ impl Translator {
         let opened = self.settings_chords(controls, output);
         let menu = self.settings.menu.as_mut()?;
         let side = menu.side;
+        let mut confirmed = None;
         if menu.input(
             controls,
             feedback,
             &mut self.held,
             output,
-            (!opened).then_some(self.jog_now),
+            (
+                (!opened).then_some(self.jog_now),
+                self.settings.favorites,
+                &mut confirmed,
+            ),
         ) {
             self.settings.menu = None;
+        }
+        if let Some(favorites) = confirmed {
+            let saved = self.settings.preference.as_ref().map_or(Ok(()), |path| {
+                super::djay6::write_config_atomically(
+                    path,
+                    if favorites { b"true" } else { b"false" },
+                )
+            });
+            match saved {
+                Ok(()) => self.settings.favorites = favorites,
+                Err(error) => tracing::error!(%error, "could not save Deck FX Selection"),
+            }
         }
         Some(side)
     }
@@ -158,7 +208,7 @@ impl Menu {
         feedback: Option<&FeedbackState>,
         held: &mut std::collections::HashMap<&'static str, Vec<Address>>,
         output: &mut Vec<[u8; 3]>,
-        input_time: Option<Duration>,
+        (input_time, current, confirmed): (Option<Duration>, bool, &mut Option<bool>),
     ) -> bool {
         let menu = self;
         let side = menu.side;
@@ -182,28 +232,29 @@ impl Menu {
                 {
                     let Some(now) = input_time else { continue };
                     match &mut menu.level {
-                        Level::Root { global } => *global = delta > 0,
+                        Level::Root { global } => {
+                            let row = (i32::from(*global).saturating_add(delta)).clamp(0, 2);
+                            menu.level = if row == 2 {
+                                Level::FxRow
+                            } else {
+                                Level::Root { global: row == 1 }
+                            };
+                        }
+                        Level::FxRow if delta < 0 => {
+                            menu.level = Level::Root {
+                                global: delta == -1,
+                            };
+                        }
+                        Level::FxRow => {}
+                        Level::DeckFx { favorites } => *favorites = delta > 0,
                         Level::Resonance { edit, last_turn } => {
                             menu.saved_until = None;
-                            let direction = delta.signum();
-                            let fast = last_turn.is_some_and(|(previous, prior_direction)| {
-                                direction == prior_direction
-                                    && now
-                                        .checked_sub(previous)
-                                        .is_some_and(|elapsed| elapsed <= FAST_TURN_WINDOW)
-                            });
-                            *last_turn = Some((now, direction));
-                            let step = if fast {
-                                delta.saturating_mul(FAST_TURN_MULTIPLIER)
-                            } else {
-                                delta
-                            };
-                            let start = edit
-                                .or_else(|| feedback.and_then(|f| f.resonance))
-                                .unwrap_or(64);
-                            *edit =
-                                u8::try_from(i32::from(start).saturating_add(step).clamp(0, 127))
-                                    .ok();
+                            *edit = resonance_turn(
+                                edit.or_else(|| feedback.and_then(|f| f.resonance)),
+                                last_turn,
+                                now,
+                                delta,
+                            );
                         }
                     }
                 }
@@ -213,7 +264,8 @@ impl Menu {
         if back {
             menu.saved_until = None;
             match menu.level {
-                Level::Root { .. } => return true,
+                Level::Root { .. } | Level::FxRow => return true,
+                Level::DeckFx { .. } => menu.level = Level::FxRow,
                 Level::Resonance { .. } => menu.level = Level::Root { global: true },
             }
         } else if let Some(now) = input_time.filter(|_| select) {
@@ -230,6 +282,11 @@ impl Menu {
                         edit: None,
                         last_turn: None,
                     }
+                }
+                Level::FxRow => menu.level = Level::DeckFx { favorites: current },
+                Level::DeckFx { favorites } => {
+                    *confirmed = Some(favorites);
+                    menu.level = Level::FxRow;
                 }
                 Level::Resonance {
                     edit: Some(value), ..
@@ -248,6 +305,33 @@ impl Menu {
     }
 }
 
+fn resonance_turn(
+    value: Option<u8>,
+    last_turn: &mut Option<(Duration, i32)>,
+    now: Duration,
+    delta: i32,
+) -> Option<u8> {
+    let direction = delta.signum();
+    let fast = last_turn.is_some_and(|(previous, prior_direction)| {
+        direction == prior_direction
+            && now
+                .checked_sub(previous)
+                .is_some_and(|elapsed| elapsed <= FAST_TURN_WINDOW)
+    });
+    *last_turn = Some((now, direction));
+    let step = if fast {
+        delta.saturating_mul(FAST_TURN_MULTIPLIER)
+    } else {
+        delta
+    };
+    u8::try_from(
+        i32::from(value.unwrap_or(64))
+            .saturating_add(step)
+            .clamp(0, 127),
+    )
+    .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +345,40 @@ mod tests {
         let mut output = Vec::new();
         translator.translate_with_feedback(controls, None, Some(feedback), &mut output)?;
         Ok(output)
+    }
+
+    #[test]
+    fn deck_fx_selection_persists_only_after_confirmation() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!("s4-deck-fx-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let path = dir.join("selection.json");
+        let mut state = Translator {
+            djay6_mixer: Some(super::super::djay6::Mixer::new(true)),
+            settings: Settings::load(Some(path.clone()))?,
+            ..Translator::default()
+        };
+        let feedback = FeedbackState::default();
+        let mut send = |controls: &[Control]| -> anyhow::Result<()> {
+            assert!(drive(&mut state, &feedback, controls)?.is_empty());
+            Ok(())
+        };
+        send(&[Button(BUTTONS[0][0].0, true), Button(BUTTONS[0][1].0, true)])?;
+        send(&[
+            Encoder("left_move_encoder", 2),
+            Button("left_loop_encoder_press", true),
+        ])?;
+        send(&[
+            Button("left_loop_encoder_press", false),
+            Encoder("left_move_encoder", 1),
+        ])?;
+        assert!(!path.exists());
+        send(&[Button("left_loop_encoder_press", true)])?;
+        assert!(state.settings.favorites);
+        state.settings.reset_gestures();
+        assert!(state.settings.favorites);
+        assert!(Settings::load(Some(path))?.favorites);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]
@@ -300,6 +418,8 @@ mod tests {
                         deck: channel,
                         stems_eq: None,
                         global: false,
+                        fx_selected: false,
+                        favorites: false,
                     }))
                 );
             }
@@ -444,6 +564,8 @@ mod tests {
                 deck: 0,
                 stems_eq: None,
                 global: true,
+                fx_selected: false,
+                favorites: false,
             }))
         );
         Ok(())

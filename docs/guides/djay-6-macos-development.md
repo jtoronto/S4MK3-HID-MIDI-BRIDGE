@@ -80,6 +80,32 @@ ON buttons keep their slot color at the idle level. Level 0 is the
 dimmest lit level, not Off. Colored idle buttons use one step below the
 slider setting, with a minimum of 0. Apply to save and restart the bridge.
 
+### Browse favorite deck effects
+
+Open the controller’s **Settings → Global → Deck FX Selection**. Turn MOVE to
+choose **All** (the default) or **Favorites**, then press LOOP to save. This
+setting applies to Shift + FX parameter knobs on both strips and survives a
+bridge restart. It does not change unshifted knobs or Shift + effect buttons.
+
+In Favorites mode, each assigned deck and slot follows its own confirmed
+selection. Turn clockwise from a non-favorite to select the first favorite.
+At the last favorite, further clockwise turns do not wrap; the next
+counterclockwise step goes to the previous favorite. The mapping supports the
+first 64 favorites. Larger turns request one adjacent favorite at a time.
+
+**Known limitation:** Switching back to **All** changes what the bridge
+sends, but djay may keep browsing Favorites in a slot that last loaded an
+effect from Favorites. To restore full-list scrolling, load a non-favorite
+from djay's **Audio** tab in each affected slot. Clicking the tab without
+loading an effect is not enough. No automatic MIDI switch back to Audio has
+been verified.
+
+Export a fresh **Djay 6 — Assignable FX** mapping under a new filename, select
+it for **S4Djay6Assign** in djay, and enable MIDI Out. Older mappings lack the
+favorite-selection and readback routes; use **All** with those mappings.
+If upgrading from the first Favorites demo, re-export its mapping too:
+the older export can recognize the first-favorite binding without selecting it.
+
 ### FX knob sync
 
 At startup, the assignable Djay 6 profile applies each FX strip's sampled

@@ -242,7 +242,7 @@ const fn relative(
     binding(input, number, Kind::Relative, target, shifted)
 }
 
-const fn note(
+pub(super) const fn note(
     input: &'static str,
     number: u8,
     target: &'static str,
