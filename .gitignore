@@ -3,6 +3,7 @@
 /wireshark_captures
 /dist/
 /macos/.build/
+/macos/.swiftpm
 .omo
 generated-images
 .vscode
