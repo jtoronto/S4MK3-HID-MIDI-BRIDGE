@@ -389,6 +389,17 @@ fn push_djay6_outputs(
     addresses: &mut BTreeSet<(u8, u8, u8)>,
 ) -> Result<()> {
     for deck in 1..=4 {
+        push_output(
+            outputs,
+            addresses,
+            OutputSpec {
+                key_path: &format!("turntable{deck}.magicCuePointsActive"),
+                channel: deck - 1,
+                data: super::catalog::DJAY6_MAGIC_CC,
+                message_type: 3,
+                meter: false,
+            },
+        )?;
         for (index, (suffix, _)) in super::feedback::info::JUMP_EXTRA_OUTPUTS
             .into_iter()
             .enumerate()
@@ -953,6 +964,45 @@ fn push_control(
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn magic_cue_bank_feedback_is_deck_scoped_and_djay6_only() -> Result<()> {
+        for djay6 in [false, true] {
+            let mapping = generate_profile(&jog::Config::default(), true, djay6)?;
+            let outputs = field(&mapping, "outputs")
+                .and_then(Value::as_array)
+                .context("mapping outputs")?;
+            let routes: Vec<_> = outputs
+                .iter()
+                .filter(|row| {
+                    field(row, "keyPath")
+                        .and_then(Value::as_string)
+                        .is_some_and(|key| key.ends_with(".magicCuePointsActive"))
+                })
+                .collect();
+            assert_eq!(routes.len(), if djay6 { 4 } else { 0 });
+            for (deck, route) in (1_u64..=4).zip(routes) {
+                let key = format!("turntable{deck}.magicCuePointsActive");
+                assert_eq!(
+                    field(route, "keyPath").and_then(Value::as_string),
+                    Some(key.as_str())
+                );
+                for (field_name, expected) in [
+                    ("midiChannel", deck - 1),
+                    ("midiData", u64::from(super::super::catalog::DJAY6_MAGIC_CC)),
+                    ("midiMessageType", 3),
+                    ("midiMinValue", 0),
+                    ("midiMaxValue", 127),
+                ] {
+                    assert_eq!(
+                        field(route, field_name).and_then(Value::as_unsigned_integer),
+                        Some(expected)
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 
     fn field<'a>(control: &'a Value, key: &str) -> Option<&'a Value> {
         control

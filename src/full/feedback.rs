@@ -40,6 +40,7 @@ pub struct FeedbackState {
     /// Whether Djay's Neural Mix EQ mode is enabled, independently per deck.
     pub eq_mode: [Option<bool>; 4],
     pub(super) resonance: Option<u8>,
+    pub(super) magic_cue: [Option<bool>; 4],
     pub(super) favorites: [[super::favorites::Selection; 3]; 4],
     /// Confirmed per-deck THRU mode, not the global DVS-enable setting.
     pub thru: [Option<bool>; 4],
@@ -67,6 +68,7 @@ impl Default for FeedbackState {
             playing: [None; 4],
             eq_mode: [None; 4],
             resonance: None,
+            magic_cue: [None; 4],
             favorites: Default::default(),
             thru: [None; 4],
             internal: [None; 4],
@@ -104,6 +106,14 @@ impl FeedbackState {
             return Some(changed);
         }
         let deck = usize::from(message.status & 0x0f);
+        if deck < 4 && message.number == super::catalog::DJAY6_MAGIC_CC {
+            let active = match message.value {
+                0 => false,
+                127 => true,
+                _ => return Some(false),
+            };
+            return Some(self.magic_cue[deck].replace(active) != Some(active));
+        }
         if message.status == 0xb0 | super::settings::CHANNEL
             && message.number == super::settings::OUTPUT
         {

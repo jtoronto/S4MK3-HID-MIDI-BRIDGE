@@ -416,7 +416,11 @@ impl ButtonRenderer<'_> {
             );
         }
         for (offsets, mode, color) in [
-            ([9, 32], PadMode::Hotcue, color),
+            (
+                [9, 32],
+                PadMode::Hotcue,
+                self.hotcue_color(side, deck, color),
+            ),
             ([57, 68], PadMode::Samples, Color::Cyan),
             (
                 [10, 33],
@@ -482,6 +486,17 @@ impl ButtonRenderer<'_> {
         };
         if let Some(color) = detent {
             self.set([11, 34][side], self.palette(color, true));
+        }
+    }
+
+    fn hotcue_color(&self, side: usize, deck: usize, fallback: Color) -> Color {
+        if self.local.djay6_mixer.is_none() || self.local.pads[side] != PadMode::Hotcue {
+            return fallback;
+        }
+        match self.feedback.magic_cue[deck] {
+            Some(true) => Color::Cyan,
+            Some(false) => Color::White,
+            None => fallback,
         }
     }
 
@@ -713,6 +728,54 @@ fn cue_color(config: &LedConfig, pad: usize, value: Option<u8>) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magic_cue_hotcue_lamp_follows_confirmed_bank_of_focused_deck() {
+        use super::super::{catalog::DJAY6_MAGIC_CC, feedback::Decoder};
+
+        let config = LedConfig::default();
+        let bright = |color: Color| color.base() + config.palette_active_intensity;
+        let mut local = super::super::Translator {
+            djay6_mixer: Some(super::super::djay6::Mixer::new(true)),
+            ..super::super::Translator::default()
+        }
+        .local_led_state();
+        let mut feedback = FeedbackState::default();
+        let mut decoder = Decoder::default();
+        let lamps = |feedback: &FeedbackState, local: &LocalState| {
+            let report = render_buttons(&config, feedback, local);
+            [report[10], report[33]]
+        };
+        assert_eq!(
+            lamps(&feedback, &local),
+            [bright(config.deck_colors[0]), bright(config.deck_colors[1])]
+        );
+
+        for (deck, value) in [(0, 127), (1, 0), (2, 0)] {
+            decoder.feed(&[0xb0 | deck, DJAY6_MAGIC_CC, value], |message| {
+                feedback.apply(message, std::time::Duration::ZERO);
+            });
+        }
+        assert_eq!(
+            lamps(&feedback, &local),
+            [bright(Color::Cyan), bright(Color::White)]
+        );
+        local.decks[0] = 2;
+        assert_eq!(lamps(&feedback, &local)[0], bright(Color::White));
+        decoder.feed(&[0xb2, DJAY6_MAGIC_CC, 127, DJAY6_MAGIC_CC, 1], |message| {
+            feedback.apply(message, std::time::Duration::ZERO);
+        });
+        assert_eq!(lamps(&feedback, &local)[0], bright(Color::Cyan));
+        local.pads[0] = PadMode::Stems;
+        let outside_hotcue = lamps(&feedback, &local);
+        local.djay6_mixer = None;
+        assert_eq!(lamps(&feedback, &local)[0], outside_hotcue[0]);
+        local.pads[0] = PadMode::Hotcue;
+        assert_eq!(
+            lamps(&feedback, &local),
+            [bright(config.deck_colors[2]), bright(config.deck_colors[1])]
+        );
+    }
 
     #[test]
     fn ext_lamps_follow_only_actual_thru_feedback_on_their_fixed_channels() {
