@@ -87,7 +87,8 @@ fn validate_djay6(args: &Args) -> anyhow::Result<()> {
             || args.generate_mapping.is_some()
             || args.screens.generate_screen_previews.is_some()
             || args.screens.enabled
-            || args.screens.control_stdin,
+            || args.screens.control_stdin
+            || args.screens.ni_decks,
         "--djay6-assignable requires screens in live mode"
     );
     Ok(())
@@ -975,6 +976,30 @@ mod tests {
         if cfg!(target_os = "macos") {
             validate_djay6(&full)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn ni_assignable_profile_uses_ni_owned_screens() -> anyhow::Result<()> {
+        let args = Args::try_parse_from([
+            "bridge",
+            "--midi",
+            "full",
+            "--ni-decks",
+            "--managed-stdin",
+            "--djay6-assignable",
+            "--djay6-fx-config",
+            "fx.json",
+            "--djay6-fx-retarget",
+            "takeover",
+            "--djay6-osc-port",
+            "19100",
+            "--djay6-osc-loop-refresh",
+        ])?;
+        validate_djay6(&args)?;
+        assert_eq!(ni_runtime::settings(&args, false)?, Some(107));
+        assert!(!args.screens.enabled && !args.screens.control_stdin);
         Ok(())
     }
 

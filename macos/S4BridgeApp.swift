@@ -46,10 +46,29 @@ struct RunPreferences: Codable, Equatable {
     var oscLoopPort = 19100
     var fxRetargetTakeover = false
 
-    var usesAssignableFX: Bool { mode == .direct && profile == .assignableFX }
+    var usesAssignableFX: Bool { effectiveProfile == .assignableFX }
+    var checksDjayMapping: Bool { effectiveProfile.isFullController }
     var mappingName: String { usesAssignableFX ? "Djay 6 Assignable FX" : "S4 MK3 Bridge" }
     var mappingEndpoint: String { usesAssignableFX ? "S4Djay6Assign" : "S4 MK3 MIDI Full" }
     var mappingFlags: [String] { usesAssignableFX ? ["--djay6-assignable"] : [] }
+    var availableProfiles: [BridgeProfile] {
+        BridgeProfile.allCases.filter { mode == .direct || $0.isFullController }
+    }
+    var effectiveProfile: BridgeProfile {
+        mode == .ni && !profile.isFullController ? .full : profile
+    }
+
+    private func assignableArguments(fxConfigURL: URL?) -> [String] {
+        guard usesAssignableFX else { return [] }
+        var arguments = mappingFlags
+        if fxRetargetTakeover { arguments += ["--djay6-fx-retarget", "takeover"] }
+        if oscLoopFeedback {
+            arguments += ["--djay6-osc-port", String(oscLoopPort)]
+            if oscLoopRefresh { arguments.append("--djay6-osc-loop-refresh") }
+        }
+        if let fxConfigURL { arguments += ["--djay6-fx-config", fxConfigURL.path] }
+        return arguments
+    }
 
     private enum CodingKeys: String, CodingKey {
         case mode, profile, limitDuration, durationSeconds, rawReports, logLevel
@@ -90,6 +109,7 @@ struct RunPreferences: Codable, Equatable {
             var args = ["--midi", "full", "--ni-decks", "--managed-stdin",
                         "--led-config", ledURL.path, "--jog-config", jogURL.path]
             if let niTensionURL { args += ["--ni-tension-config", niTensionURL.path] }
+            args += assignableArguments(fxConfigURL: fxConfigURL)
             args += ["--until-stopped"]
             if rawReports { args.append("--raw") }
             return args
@@ -97,15 +117,7 @@ struct RunPreferences: Codable, Equatable {
         var arguments: [String] = []
         if profile != .probe { arguments += ["--midi", profile.isFullController ? "full" : profile.rawValue] }
         if profile.isFullController {
-            arguments += mappingFlags
-            if usesAssignableFX {
-                if fxRetargetTakeover { arguments += ["--djay6-fx-retarget", "takeover"] }
-                if oscLoopFeedback {
-                    arguments += ["--djay6-osc-port", String(oscLoopPort)]
-                    if oscLoopRefresh { arguments.append("--djay6-osc-loop-refresh") }
-                }
-                if let fxConfigURL { arguments += ["--djay6-fx-config", fxConfigURL.path] }
-            }
+            arguments += assignableArguments(fxConfigURL: fxConfigURL)
             arguments += ["--screen-control-stdin"]
             if screens { arguments += ["--screens"] }
             arguments += ["--led-config", ledURL.path, "--jog-config", jogURL.path, "--tension-config", tensionURL.path]
@@ -558,7 +570,17 @@ final class LivePlatterDiagnostics: ObservableObject {
 
 @MainActor
 final class BridgeController: ObservableObject {
-    @Published var run = RunPreferences()
+    @Published var run = RunPreferences() {
+        didSet {
+            if oldValue.checksDjayMapping != run.checksDjayMapping
+                || oldValue.mappingEndpoint != run.mappingEndpoint {
+                refreshMappingStatus()
+            }
+        }
+    }
+    @Published private(set) var mappingStatus: DjayMappingStatus = .checking
+    private var mappingCheck: Task<Void, Never>?
+    private let mappingDirectory: URL
     @Published var leds: LedPreferences
     @Published var jog: JogPreferences
     @Published var tension: TensionPreferences
@@ -603,6 +625,7 @@ final class BridgeController: ObservableObject {
     private var enableTrialScreensWhenReady = false
     private var activeAllowsTimedExit = false
     private var activeManagedFailure = false
+    private var niAgentUnavailableAtStartup = false
     private(set) var controllerMissing = false
     private nonisolated static let controllerMissingDetail =
         "no S4 MK3 found; connect USB and the S4 power adapter, then run the probe again"
@@ -637,7 +660,7 @@ final class BridgeController: ObservableObject {
     var bridgeLogsURL: URL { supportURL.appendingPathComponent("bridge-logs", isDirectory: true) }
     var executableURL: URL { resourceURL.appendingPathComponent("s4mk3-hid-midi-bridge") }
     var commandPreview: String {
-        ([executableURL.path] + run.arguments(ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL, screens: screens.preferences.enabled, niTensionURL: niTensionURL))
+        ([executableURL.path] + run.arguments(ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL, screens: screens.preferences.enabled, niTensionURL: niTensionURL, fxConfigURL: fxConfigURL))
             .map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
             .joined(separator: " ")
     }
@@ -653,9 +676,12 @@ final class BridgeController: ObservableObject {
         "S4_PLATTER_STATUS"
     ]
 
-    init(resourceURL: URL, supportURL: URL, agent: NIHardwareAgentControlling? = nil) throws {
+    init(resourceURL: URL, supportURL: URL, agent: NIHardwareAgentControlling? = nil,
+         mappingDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Music/djay/MIDI Mappings", isDirectory: true)) throws {
         self.resourceURL = resourceURL
         self.supportURL = supportURL
+        self.mappingDirectory = mappingDirectory
         screens = ScreenSupport(supportURL: supportURL, agent: agent ?? NIHardwareAgent())
         defaults = try Data(contentsOf: resourceURL.appendingPathComponent("default-led-config.json"))
         leds = try LedPreferences.decode(defaults, defaults: defaults)
@@ -698,6 +724,35 @@ final class BridgeController: ObservableObject {
         screenObservation = screens.objectWillChange.sink { [weak self] in
             self?.objectWillChange.send()
         }
+        refreshMappingStatus()
+    }
+
+    @discardableResult
+    func refreshMappingStatus() -> Task<Void, Never>? {
+        mappingCheck?.cancel()
+        guard run.checksDjayMapping else {
+            mappingStatus = .notApplicable
+            mappingCheck = nil
+            return nil
+        }
+        let directory = mappingDirectory
+        let reference = resourceURL.appendingPathComponent("\(run.mappingName).djayMidiMapping")
+        let endpoint = run.mappingEndpoint
+        mappingStatus = .checking
+        let task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let status = await Task.detached(priority: .utility) {
+                DjayMappingInventory.check(directory: directory, reference: reference, endpoint: endpoint)
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.mappingStatus = status
+        }
+        mappingCheck = task
+        return task
+    }
+
+    func waitForMappingStatus() async {
+        await mappingCheck?.value
     }
 
     func appendLog(_ text: String) {
@@ -855,7 +910,7 @@ final class BridgeController: ObservableObject {
             controllerMissing = true
         }
         guard status.profile == "full", status.backend == "core-midi" else { return }
-        if activeSettings?.usesAssignableFX == true {
+        if activeMode == .direct && activeSettings?.usesAssignableFX == true {
             if status.isReady && state == .starting {
                 activeReachedRunning = true
                 state = .running
@@ -881,6 +936,9 @@ final class BridgeController: ObservableObject {
             activeManagedFailure = true
             if let failure = status.error {
                 recordRunEvent("MANAGED_FAILURE stage=\(failure.stage) detail=\(String(reflecting: failure.message))")
+                if !activeReachedRunning && failure.message.contains("NI message port unavailable") {
+                    niAgentUnavailableAtStartup = true
+                }
             }
             if state != .stopping {
                 sessionHadFailure = true
@@ -924,6 +982,7 @@ final class BridgeController: ObservableObject {
 
     func start() {
         guard !isBusy else { return }
+        refreshMappingStatus()
         automaticRestarts = 0
         sessionHadFailure = false
         controllerMissing = false
@@ -943,7 +1002,7 @@ final class BridgeController: ObservableObject {
             state = .starting
             launch(arguments: settings.arguments(
                 ledURL: ledURL, jogURL: jogURL, tensionURL: tensionURL,
-                niTensionURL: niTensionURL
+                niTensionURL: niTensionURL, fxConfigURL: fxConfigURL
             ), settings: settings, recovering: recovering)
             if !hasChildProcess { finishFailedStart(settings: settings, recovering: recovering) }
             return
@@ -998,6 +1057,7 @@ final class BridgeController: ObservableObject {
         activeReachedRunning = false
         activeAllowsTimedExit = settings?.mode == .direct && preferences.limitDuration
         activeManagedFailure = false
+        niAgentUnavailableAtStartup = false
         controllerMissing = false
         let version = Bundle.main.object(forInfoDictionaryKey: "S4BridgeReleaseVersion") as? String ?? "unknown"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
@@ -1326,7 +1386,8 @@ final class BridgeController: ObservableObject {
         let restart = restartRequested && normalStop
         let wasDiagnostic = isDiagnostic
         let settings = activeSettings
-        let retry = canRetry && !normalStop && !controllerMissing && !stopRequested && !screens.restoreAfterExit
+        let retry = canRetry && !normalStop && !controllerMissing && !niAgentUnavailableAtStartup
+            && !stopRequested && !screens.restoreAfterExit
             ? settings : nil
         if !normalStop && !wasDiagnostic { sessionHadFailure = true }
         recordRunEvent("EXIT pid=\(child.processIdentifier) reason=\(signalled ? "signal" : "exit")"
@@ -1334,6 +1395,8 @@ final class BridgeController: ObservableObject {
             + " stopRequested=\(stopRequested) expected=\(normalStop)")
         if controllerMissing {
             recordRunEvent("AUTO_RESTART_SKIPPED reason=controller_missing")
+        } else if niAgentUnavailableAtStartup {
+            recordRunEvent("AUTO_RESTART_SKIPPED reason=ni_agent_unavailable")
         } else if retry != nil {
             recordRunEvent("AUTO_RESTART_QUEUED attempt=\(automaticRestarts + 1) limit=\(Self.restartLimit)")
         }
@@ -1364,6 +1427,9 @@ final class BridgeController: ObservableObject {
             if controllerMissing {
                 bridgeFailureTitle = "No S4 MK3 found"
                 errorMessage = Self.controllerMissingError
+            } else if niAgentUnavailableAtStartup {
+                bridgeFailureTitle = "NI Hardware Agent unavailable"
+                errorMessage = "NI Bridge couldn’t reach NIHardwareAgent. Choose “Restart Native Instruments screen driver” from the S4 menu, then try Start bridge again."
             } else {
                 publishBridgeFailure(duringStartup: !activeReachedRunning, mode: settings?.mode)
                 if !wasDiagnostic && !stopRequested && !quitRequested { showRestartLimit() }
@@ -1488,7 +1554,8 @@ final class BridgeController: ObservableObject {
     /// already exist after the save-panel overwrite confirmation. Runs
     /// asynchronously without blocking the main actor, never touches the
     /// source bridge `process`, and cleans up its temporary directory.
-    func exportMapping(to destination: URL, settings: RunPreferences? = nil) async throws {
+    func exportMapping(to destination: URL, settings: RunPreferences? = nil,
+                       preserveExisting: Bool = false) async throws {
         guard !isExporting else {
             throw AppError.invalid("Mapping export already in progress.")
         }
@@ -1517,11 +1584,12 @@ final class BridgeController: ObservableObject {
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         let mapping = try Data(contentsOf: outputURL)
-        if settings.usesAssignableFX {
+        if preserveExisting || settings.usesAssignableFX {
             try mapping.write(to: destination, options: .withoutOverwriting)
         } else {
             try mapping.write(to: destination, options: .atomic)
         }
+        refreshMappingStatus()
     }
 
     private func runExportProcess(arguments: [String]) async throws -> Int32 {
@@ -1581,13 +1649,12 @@ final class BridgeController: ObservableObject {
         panel.prompt = "Install"
         panel.nameFieldStringValue = "\(settings.mappingName).djayMidiMapping"
         panel.canCreateDirectories = true
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Music/djay/MIDI Mappings", isDirectory: true)
+        panel.directoryURL = mappingDirectory
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { @MainActor in
             do {
-                try await exportMapping(to: url, settings: settings)
-                message = "Mapping installed. Select \(settings.mappingName) for \(settings.mappingEndpoint) in Djay."
+                try await exportMapping(to: url, settings: settings, preserveExisting: true)
+                message = "Mapping saved. Import it and select it for \(settings.mappingEndpoint) in Djay."
                 if !NSWorkspace.shared.open(url) {
                     throw AppError.invalid("Mapping saved, but macOS could not open it. Open \(url.path) in Djay.")
                 }
@@ -1756,16 +1823,19 @@ struct BridgeSettingsView: View {
                     if controller.run.mode == .ni {
                         Text("NI Bridge uses the Native Instruments service for both screens and jog wheels.")
                             .font(.caption).foregroundColor(.secondary)
-                    } else {
-                    Picker("Profile", selection: $controller.run.profile) {
-                        ForEach(BridgeProfile.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Picker("Profile", selection: Binding(
+                        get: { controller.run.effectiveProfile },
+                        set: { controller.run.profile = $0 }
+                    )) {
+                        ForEach(controller.run.availableProfiles, id: \.self) { Text($0.title).tag($0) }
                     }.disabled(controller.isBusy || controller.isExporting)
                     if controller.run.usesAssignableFX {
                         Toggle("Apply FX knobs when changing target decks", isOn: $controller.run.fxRetargetTakeover)
                             .disabled(controller.isBusy)
                         Text("Off uses pickup. On applies the current knob positions immediately and can change a live effect’s sound.")
                             .font(.caption).foregroundColor(.secondary)
-                        Text("Enable the S4 screens to use the assignment menu. Confirmed assignments are saved for the next run.")
+                        Text("The assignment menu uses the S4 screens. Confirmed assignments are saved for the next run.")
                             .font(.caption).foregroundColor(.secondary)
                         Toggle("Show inactive loop length via OSC", isOn: $controller.run.oscLoopFeedback)
                             .disabled(controller.isBusy)
@@ -1780,16 +1850,22 @@ struct BridgeSettingsView: View {
                                 .font(.caption).foregroundColor(.secondary)
                         }
                     }
-                    Toggle("Stop after a fixed duration", isOn: $controller.run.limitDuration)
-                    if controller.run.limitDuration {
-                        NumberRow(title: "Run duration", value: $controller.run.durationSeconds, range: 1...604800, unit: "seconds")
-                    }
-                    Text("Without a time limit, the bridge runs until you stop it or quit this app.")
-                        .font(.caption).foregroundColor(.secondary)
+                    if controller.run.mode == .direct {
+                        Toggle("Stop after a fixed duration", isOn: $controller.run.limitDuration)
+                        if controller.run.limitDuration {
+                            NumberRow(title: "Run duration", value: $controller.run.durationSeconds, range: 1...604800, unit: "seconds")
+                        }
+                        Text("Without a time limit, the bridge runs until you stop it or quit this app.")
+                            .font(.caption).foregroundColor(.secondary)
                     }
                 }
                 section("Djay mapping") {
-                    Text("Install once, then select \(controller.run.mappingName) for \(controller.run.mappingEndpoint) in Djay.")
+                    if let status = controller.mappingStatus.message {
+                        Label(status, systemImage: controller.mappingStatus.warns
+                              ? "exclamationmark.triangle" : "info.circle")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("In Djay, select the mapping for \(controller.run.mappingEndpoint).")
+                    }
                     HStack {
                         Button("Install Djay mapping…") { controller.installMapping() }.disabled(controller.isExporting)
                         Button("Check controller") { controller.checkController() }.disabled(controller.isBusy)
@@ -1797,14 +1873,12 @@ struct BridgeSettingsView: View {
                     if controller.isExporting {
                         Text("Generating mapping from the current jog settings…").font(.caption).foregroundColor(.secondary)
                     }
-                    Text("Start the bridge before opening Djay. If Djay shows only a blank S4 MK3 configuration, restart Djay while the bridge stays running. Do not run another CLI bridge alongside this app.")
+                    Text("Start the bridge before opening Djay. If Djay shows only a blank S4 MK3 configuration, restart Djay while the bridge stays running.")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 section("Files") {
                     Text(controller.supportURL.path).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     Button("Show preferences in Finder") { controller.showPreferences() }
-                    Text("The app bundles its own bridge. Rust and Cargo are not required on the DJ laptop.")
-                        .font(.caption).foregroundColor(.secondary)
                 }
             }.padding(20).frame(maxWidth: .infinity)
         }
@@ -2199,6 +2273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc func showSettings() {
         guard let controller else { return }
+        controller.refreshMappingStatus()
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 680),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -2216,6 +2291,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
         if let settingsWindow { settingsVisibility.update(for: settingsWindow) }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        controller?.refreshMappingStatus()
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
