@@ -913,7 +913,7 @@ impl Translator {
             }
         }
         let synced = self.sync_fx_snapshots(previous_targets, snapshot, output);
-        self.sync_transferred_fx_active(previous_targets, controls, feedback, output);
+        self.sync_joined_fx_slots(previous_targets, controls, feedback, output);
         for control in controls {
             match *control {
                 Control::Button(name, true) => self.press(name, output)?,
@@ -1041,7 +1041,7 @@ impl Translator {
         synced
     }
 
-    fn sync_transferred_fx_active(
+    fn sync_joined_fx_slots(
         &self,
         previous_targets: [u8; 2],
         controls: &[Control],
@@ -1052,45 +1052,55 @@ impl Translator {
         else {
             return;
         };
-        let active = |deck: Deck| {
-            feedback.notes[usize::from(deck.channel())]
-                [usize::from(catalog::FX_LEFT_BINDINGS[0].number)]
-            .map(|value| value != 0)
+        let new_press = |side, action| {
+            controls.iter().any(|control| {
+                matches!(*control, Control::Button(name, true)
+                    if side_name(name).or_else(|| fx_strip_input(name)) == Some((side, action))
+                        && !self.held.contains_key(name))
+            })
         };
-        for (side, (button, binding)) in [
-            ("fx1_fx_on", catalog::FX_LEFT_BINDINGS[0]),
-            ("fx2_fx_on", catalog::FX_RIGHT_BINDINGS[0]),
-        ]
-        .into_iter()
-        .enumerate()
+        let active = |deck: Deck, number: u8| {
+            feedback.notes[usize::from(deck.channel())][usize::from(number)].map(|value| value != 0)
+        };
+        for (side, bindings) in [catalog::FX_LEFT_BINDINGS, catalog::FX_RIGHT_BINDINGS]
+            .into_iter()
+            .enumerate()
         {
-            let transferred = self.fx[side] & previous_targets[1 - side];
-            if transferred == 0 || (pressed(controls, button) && !self.held.contains_key(button)) {
+            let joined = self.fx[side] & !previous_targets[side];
+            if joined == 0 || new_press(side, "fx_on") {
                 continue;
             }
             let staying = self.fx[side] & previous_targets[side];
-            let mut states = Deck::ALL
-                .into_iter()
-                .filter(|deck| staying & deck.bit() != 0)
-                .map(active);
-            let Some(Some(desired)) = states.next() else {
-                continue;
-            };
-            if !states.all(|state| state == Some(desired)) {
-                continue;
-            }
-            for deck in Deck::ALL
-                .into_iter()
-                .filter(|deck| transferred & deck.bit() != 0)
+            // The aggregate FX action can toggle slot 1. Use individual slot actions instead.
+            for (canonical, binding) in catalog::FX_LEFT_BINDINGS[1..4].iter().zip(&bindings[1..4])
             {
-                let address = Address {
-                    channel: deck.channel(),
-                    number: binding.number,
+                if new_press(side, binding.input) {
+                    continue;
+                }
+                let state = |deck| active(deck, canonical.number);
+                let mut states = Deck::ALL
+                    .into_iter()
+                    .filter(|deck| staying & deck.bit() != 0)
+                    .map(state);
+                let Some(Some(desired)) = states.next() else {
+                    continue;
                 };
-                if active(deck) == Some(!desired)
-                    && !self.held.values().flatten().any(|held| *held == address)
+                if !states.all(|value| value == Some(desired)) {
+                    continue;
+                }
+                for deck in Deck::ALL
+                    .into_iter()
+                    .filter(|deck| joined & deck.bit() != 0)
                 {
-                    pulse(address, output);
+                    let address = Address {
+                        channel: deck.channel(),
+                        number: binding.number,
+                    };
+                    if state(deck) == Some(!desired)
+                        && !self.held.values().flatten().any(|held| *held == address)
+                    {
+                        pulse(address, output);
+                    }
                 }
             }
         }
@@ -4165,7 +4175,31 @@ mod tests {
     }
 
     #[test]
-    fn fx_transfer_adopts_only_a_confirmed_receiving_strip_state() -> anyhow::Result<()> {
+    fn joining_fx_strip_matches_slot_two_instead_of_master_toggle() -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx_sync: FxSync {
+                retarget: FxRetarget::Takeover,
+                ..FxSync::default()
+            },
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        feedback.notes[0][32..36].copy_from_slice(&[Some(127), Some(0), Some(127), Some(0)]);
+        feedback.notes[1][32..36].copy_from_slice(&[Some(0), Some(0), Some(0), Some(0)]);
+        let mut output = Vec::new();
+        state.translate_with_feedback(
+            &[Control::Button("mixer_ch2_fx1", true)],
+            None,
+            Some(&feedback),
+            &mut output,
+        )?;
+        assert_eq!(state.fx, [Deck::A.bit() | Deck::B.bit(), 0]);
+        assert_eq!(output, [[0x91, 34, 127], [0x81, 34, 0]]);
+        Ok(())
+    }
+
+    #[test]
+    fn fx_transfer_adopts_only_a_confirmed_receiving_slot_state() -> anyhow::Result<()> {
         use Control::Button;
         for (direction, reported, retarget, simultaneous_on, expected) in [
             (
@@ -4173,14 +4207,14 @@ mod tests {
                 [Some(127), Some(0), Some(127)],
                 FxRetarget::Takeover,
                 false,
-                Some([0x91, 32, 127]),
+                Some([0x91, 33, 127]),
             ),
             (
                 1,
                 [Some(127), Some(0), Some(127)],
                 FxRetarget::Takeover,
                 false,
-                Some([0x90, 36, 127]),
+                Some([0x90, 37, 127]),
             ),
             (
                 0,
@@ -4239,7 +4273,7 @@ mod tests {
                     feedback.apply(
                         feedback::Message {
                             status: 0x90 | channel,
-                            number: 32,
+                            number: 33,
                             value,
                         },
                         Duration::ZERO,
@@ -4248,7 +4282,7 @@ mod tests {
             }
             let mut controls = vec![Button(["mixer_ch2_fx1", "mixer_ch1_fx2"][direction], true)];
             if simultaneous_on {
-                controls.push(Button("fx1_fx_on", true));
+                controls.push(Button("left_fx_on", true));
             }
             let mut out = Vec::new();
             state.translate_with_feedback(&controls, None, Some(&feedback), &mut out)?;
