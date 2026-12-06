@@ -913,6 +913,7 @@ impl Translator {
             }
         }
         let synced = self.sync_fx_snapshots(previous_targets, snapshot, output);
+        self.sync_transferred_fx_active(previous_targets, controls, feedback, output);
         for control in controls {
             match *control {
                 Control::Button(name, true) => self.press(name, output)?,
@@ -1038,6 +1039,61 @@ impl Translator {
             self.fx_sync.startup_pending[side] = false;
         }
         synced
+    }
+
+    fn sync_transferred_fx_active(
+        &self,
+        previous_targets: [u8; 2],
+        controls: &[Control],
+        feedback: Option<&feedback::FeedbackState>,
+        output: &mut Vec<[u8; 3]>,
+    ) {
+        let Some(feedback) = feedback.filter(|_| self.fx_sync.retarget == FxRetarget::Takeover)
+        else {
+            return;
+        };
+        let active = |deck: Deck| {
+            feedback.notes[usize::from(deck.channel())]
+                [usize::from(catalog::FX_LEFT_BINDINGS[0].number)]
+            .map(|value| value != 0)
+        };
+        for (side, (button, binding)) in [
+            ("fx1_fx_on", catalog::FX_LEFT_BINDINGS[0]),
+            ("fx2_fx_on", catalog::FX_RIGHT_BINDINGS[0]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let transferred = self.fx[side] & previous_targets[1 - side];
+            if transferred == 0 || (pressed(controls, button) && !self.held.contains_key(button)) {
+                continue;
+            }
+            let staying = self.fx[side] & previous_targets[side];
+            let mut states = Deck::ALL
+                .into_iter()
+                .filter(|deck| staying & deck.bit() != 0)
+                .map(active);
+            let Some(Some(desired)) = states.next() else {
+                continue;
+            };
+            if !states.all(|state| state == Some(desired)) {
+                continue;
+            }
+            for deck in Deck::ALL
+                .into_iter()
+                .filter(|deck| transferred & deck.bit() != 0)
+            {
+                let address = Address {
+                    channel: deck.channel(),
+                    number: binding.number,
+                };
+                if active(deck) == Some(!desired)
+                    && !self.held.values().flatten().any(|held| *held == address)
+                {
+                    pulse(address, output);
+                }
+            }
+        }
     }
 
     fn update_tempo_pickup(&mut self, feedback: &feedback::FeedbackState, now: Duration) -> bool {
@@ -4104,6 +4160,108 @@ mod tests {
             assert!(run(&mut state, &retarget)?.is_empty());
             assert_eq!(state.fx, [Deck::A.bit(), Deck::B.bit()]);
             assert!(run(&mut state, &[])?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fx_transfer_adopts_only_a_confirmed_receiving_strip_state() -> anyhow::Result<()> {
+        use Control::Button;
+        for (direction, reported, retarget, simultaneous_on, expected) in [
+            (
+                0,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Takeover,
+                false,
+                Some([0x91, 32, 127]),
+            ),
+            (
+                1,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Takeover,
+                false,
+                Some([0x90, 36, 127]),
+            ),
+            (
+                0,
+                [Some(0), Some(0), Some(0)],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), Some(0)],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), None],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), None, Some(127)],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Pickup,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Takeover,
+                true,
+                None,
+            ),
+        ] {
+            let mut state = Translator {
+                fx: [Deck::A.bit() | Deck::C.bit(), Deck::B.bit()],
+                fx_sync: FxSync {
+                    retarget,
+                    ..FxSync::default()
+                },
+                ..Translator::default()
+            };
+            let mut feedback = feedback::FeedbackState::default();
+            for (channel, value) in (0..3).zip(reported) {
+                if let Some(value) = value {
+                    feedback.apply(
+                        feedback::Message {
+                            status: 0x90 | channel,
+                            number: 32,
+                            value,
+                        },
+                        Duration::ZERO,
+                    );
+                }
+            }
+            let mut controls = vec![Button(["mixer_ch2_fx1", "mixer_ch1_fx2"][direction], true)];
+            if simultaneous_on {
+                controls.push(Button("fx1_fx_on", true));
+            }
+            let mut out = Vec::new();
+            state.translate_with_feedback(&controls, None, Some(&feedback), &mut out)?;
+            if simultaneous_on {
+                assert_eq!(out, [[0x90, 32, 127], [0x91, 32, 127], [0x92, 32, 127]]);
+            } else if let Some(press) = expected {
+                assert_eq!(out, [press, [press[0] & 0x8f, press[1], 0]]);
+            } else {
+                assert!(out.is_empty(), "{out:?}");
+            }
+            out.clear();
+            state.translate_with_feedback(&controls, None, Some(&feedback), &mut out)?;
+            assert!(out.is_empty(), "{out:?}");
         }
         Ok(())
     }

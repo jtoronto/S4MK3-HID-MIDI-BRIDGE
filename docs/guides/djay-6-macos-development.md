@@ -117,6 +117,12 @@ Adding or transferring a deck to an FX strip uses pickup by default. Enable
 apply the physical positions immediately to the newly added deck only. This can
 audibly change an active effect. Try it with audio muted first.
 
+With takeover on, a deck moved between strips also adopts the receiving
+strip's master FX **ON/OFF** state. This only happens if the receiving strip
+already has decks that all report the same state and djay has confirmed the
+transferred deck's state. An empty strip, mixed states, or missing feedback
+leave the transferred deck's ON/OFF state unchanged.
+
 For either sync behavior, use **Install Djay mapping…** to export a fresh
 **Djay 6 — Assignable FX** mapping under a new filename, then select it for
 **S4Djay6Assign** in djay with MIDI Out enabled. Older exports still support
