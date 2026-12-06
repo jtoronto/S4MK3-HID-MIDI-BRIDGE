@@ -103,3 +103,10 @@ endpoint/mapping, both screens, and both launch orders. Verify all four
 profile/mode combinations, and confirm that switching modes with the bridge
 stopped preserves the selected profile and its mapping without a reimport.
 Do not assume that Direct HID acceptance establishes NI-Bridge parity.
+
+## 5. Pre-release checklist
+
+- [ ] Rename the macOS profile currently labeled **Djay 6 — Assignable FX
+  (Trial)** before release, and update the setup docs to use the final label.
+  Keep the saved profile identifier and MIDI endpoint unchanged. The final
+  display name is still open.

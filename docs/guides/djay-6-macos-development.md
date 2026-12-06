@@ -8,7 +8,13 @@ Open **S4 MK3 Bridge Djay 6 Dev** from the development installer. The
 app stores its settings separately in
 `~/Library/Application Support/S4 MK3 Bridge Djay 6 Dev/`.
 
-1. In **Settings → Bridge**, select **Direct HID** and **Djay 6 — Assignable FX (Trial)** while the bridge is stopped. Leave S4 screens enabled, then start the bridge.
+1. In **Settings → Bridge**, select **Djay 6 — Assignable FX (Trial)** while
+   stopped. Choose **Direct HID** with the S4 screens enabled, or **NI
+   Bridge** with NIHardwareService running and Traktor closed. Then start
+   the bridge. Both modes use the same djay mapping and saved FX settings.
+   If NI Bridge can’t reach NIHardwareAgent, choose **Restart Native
+   Instruments screen driver** from the S4 menu, then try **Start bridge**
+   again.
 2. Use **Install Djay mapping…** to export this build’s updated mapping
    under a new filename. In djay, select that new copy for `S4Djay6Assign`.
    Older mappings lack the new Stems EQ and Filter Resonance bindings.
@@ -45,8 +51,16 @@ app stores its settings separately in
    Filter and Echo selection and enabled state, without OSC.
 5. Press **HOTCUE** while already on that page to switch cue banks. Hold
    **REC** and press a cue pad or **PLAY** to pre-trigger. Scheduled start
-   was observed with another deck playing. No Magic Cue bank LED is
-   guessed from button input.
+   was observed with another deck playing. On the Hot Cue page, the
+   **HOTCUE** button lights white for ordinary cues and cyan for Magic Cue
+   Points. Until djay reports the current deck's bank, the button keeps
+   its normal deck color. Re-export and select the updated mapping to get
+   bank feedback; no per-control MIDI settings need editing.
+
+   **Known startup limitation:** If Magic Cue Points is already enabled
+   when the bridge starts, **HOTCUE** may show white instead of cyan. While
+   on the Hot Cue page, press **HOTCUE** twice to switch away and back; this
+   restored the cyan indication in the live test.
 6. **LOOP** and **MOVE** work over MIDI. To show the selected inactive
    loop length, enable **Show inactive loop length via OSC** while
    stopped and configure djay to send to `127.0.0.1` on the same port
@@ -101,7 +115,7 @@ loading an effect is not enough. No automatic MIDI switch back to Audio has
 been verified.
 
 Export a fresh **Djay 6 — Assignable FX** mapping under a new filename, select
-it for **S4Djay6Assign** in djay, and enable MIDI Out. Older mappings lack the
+it for **S4Djay6Assign** in djay. Older mappings lack the
 favorite-selection and readback routes; use **All** with those mappings.
 If upgrading from the first Favorites demo, re-export its mapping too:
 the older export can recognize the first-favorite binding without selecting it.
@@ -117,15 +131,14 @@ Adding or transferring a deck to an FX strip uses pickup by default. Enable
 apply the physical positions immediately to the newly added deck only. This can
 audibly change an active effect. Try it with audio muted first.
 
-With takeover on, a deck moved between strips also adopts the receiving
-strip's master FX **ON/OFF** state. This only happens if the receiving strip
-already has decks that all report the same state and djay has confirmed the
-transferred deck's state. An empty strip, mixed states, or missing feedback
-leave the transferred deck's ON/OFF state unchanged.
+With takeover on, a deck joining a strip also matches which of its three
+effect slots are enabled. Each slot is matched only when all decks already
+on the strip agree and djay has confirmed the joining deck's state for that
+slot. An empty strip leaves the joining deck's slot states unchanged.
 
 For either sync behavior, use **Install Djay mapping…** to export a fresh
 **Djay 6 — Assignable FX** mapping under a new filename, then select it for
-**S4Djay6Assign** in djay with MIDI Out enabled. Older exports still support
+**S4Djay6Assign** in djay. Older exports still support
 ordinary pickup but do not have the one-shot sync bindings. Keep your
 existing mapping for rollback.
 
@@ -148,12 +161,15 @@ doesn't replace your installed app or djay mapping.
 
 For a first S4 check, try both chords in both button orders, a single
 deck switch, Stems EQ on the named deck, resonance apply and cancel, and
-overlapping Instant FX. This prototype is Direct HID only.
+overlapping Instant FX. In **NI Bridge**, screens, platter output, and jog
+rings remain owned by NIHardwareService; use the NI jog tension setting,
+not Direct HID motor tuning. The combined profile still needs an attended
+NI Bridge hardware check.
 
 The OSC listener is optional. A disabled or unavailable listener does not
 prevent ordinary LOOP/MOVE or the other MIDI controls from working. The
-development build does not add a Magic Cue LED or
-unverified scheduled-action cancellation behavior.
+development build does not add unverified scheduled-action cancellation
+behavior.
 
 With OSC enabled, **Refresh loop lengths at startup (Experimental)** is
 off by default. It tries one MIDI increase and a feedback-gated decrease

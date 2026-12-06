@@ -50,6 +50,12 @@ route **Main** to your speakers and **Pre-cue** to your headphones.
 6. Stop and start the bridge after selecting a different mapping. Confirm
    controls and headphone cue before using the speakers.
 
+On macOS builds with a mapping compatibility check, **Settings → Bridge →
+Djay mapping** warns about missing or outdated full-controller mappings
+without blocking startup. If it warns, use **Install Djay mapping…** and
+save under a new filename. A compatible file on disk does not mean djay
+has selected it; confirm the mapping in djay's MIDI settings.
+
 ### Windows setup
 
 Use **Windows 11 25H2 or later on an x64 PC**. Both bridge modes require
