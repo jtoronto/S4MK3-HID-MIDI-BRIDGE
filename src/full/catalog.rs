@@ -106,6 +106,7 @@ pub(super) const DJAY6_MAGIC: Binding = note(
     None,
 );
 pub(super) const DJAY6_MAGIC_CC: u8 = 117;
+pub(super) const DJAY6_TRACK_END_NOTE: u8 = 118;
 pub(super) const DJAY6_SCHEDULE_PLAY: Binding =
     note("play", 77, "turntable{deck}.playPauseScheduled", None);
 pub(super) const DJAY6_SCHEDULE_PADS: [Binding; 8] = [

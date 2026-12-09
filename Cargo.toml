@@ -9,6 +9,12 @@ default-run = "s4mk3-hid-midi-bridge"
 
 [features]
 attended-ni-jog = []
+attended-ni-ring = []
+
+[[bin]]
+name = "s4-ni-ring-probe"
+path = "src/bin/s4-ni-ring-probe.rs"
+required-features = ["attended-ni-ring"]
 
 [[bin]]
 name = "s4-ni-left-jog"

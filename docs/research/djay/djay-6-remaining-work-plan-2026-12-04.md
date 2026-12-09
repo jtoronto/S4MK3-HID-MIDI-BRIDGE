@@ -104,6 +104,31 @@ profile/mode combinations, and confirm that switching modes with the bridge
 stopped preserves the selected profile and its mapping without a reimport.
 Do not assume that Direct HID acceptance establishes NI-Bridge parity.
 
+### Jog-ring warning parity
+
+- **Loop active:** Direct HID uses the firmware whole-ring flash. On
+  December 9, 2026, the operator confirmed the NI ring-only flash and
+  reported that Dev 02 passed the NI loop-flash check. Dev 02 uses the
+  existing djay loop-active feedback and loop flash settings, with NI
+  still the sole ring writer in NI mode. Offline tests also cover
+  following the focused deck and restoring steady color on loop exit.
+- **Track ending:** On December 9, 2026, an isolated custom mapping in
+  djay Pro 6.0.1 reported Deck A's steady
+  `turntable1.display.isApproachingEndOfSong` as MIDI note 118 with
+  values `0`, `127`, then `0`. The operator saw no corresponding warning
+  in djay's UI. Dev 03 bundles a steady output for each deck on
+  `S4Djay6Assign` and uses the reported state to start and clear a
+  configurable three-color warning in both macOS controller modes.
+  The attended NI probe confirmed the preferred display pattern: enable
+  whole-ring blink once and update the color every 250 ms. The
+  steady-mode alternative only lit a dim segment.
+  The operator reported that the integrated Dev 03 warning passed on
+  the S4 in both macOS NI Bridge and Direct HID, and subsequently
+  reported passes for a second deck, near-end loops, and track
+  replacement. Near-end loops flashed green in that check. The bridge
+  still prioritizes the track-end warning if djay reports both states
+  active at once.
+
 ## 5. Pre-release checklist
 
 - [ ] Rename the macOS profile currently labeled **Djay 6 — Assignable FX

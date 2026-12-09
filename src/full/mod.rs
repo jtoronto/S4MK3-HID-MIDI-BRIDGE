@@ -629,7 +629,7 @@ impl Translator {
         colors: &leds::LedConfig,
         input_fresh: bool,
     ) -> [s4mk3_hid_midi_bridge::screens::DeckOutput; 2] {
-        use s4mk3_hid_midi_bridge::screens::DeckOutput;
+        use s4mk3_hid_midi_bridge::screens::{DeckOutput, DeckRing};
         let playback = self.playback_state();
         std::array::from_fn(|side| {
             let deck = usize::from(self.decks[side].channel());
@@ -654,9 +654,21 @@ impl Translator {
                         feedback.playing[deck] == Some(true)
                     },
                 ring: eligible.then(|| {
-                    colors.deck_colors[deck]
-                        .base()
-                        .saturating_add(colors.palette_active_intensity)
+                    let intensity = colors.palette_active_intensity;
+                    let flash = output::track_end_ring_color(colors, feedback, deck, self.jog_now)
+                        .or_else(|| {
+                            (cfg!(target_os = "macos")
+                                && output::loop_ring_active(colors, feedback, deck))
+                            .then_some(colors.loop_color)
+                        });
+                    flash.map_or_else(
+                        || {
+                            DeckRing::Steady(
+                                colors.deck_colors[deck].base().saturating_add(intensity),
+                            )
+                        },
+                        |color| DeckRing::Flash(color.base().saturating_add(intensity)),
+                    )
                 }),
             }
         })

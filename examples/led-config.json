@@ -34,6 +34,8 @@
   "tempo_center_tolerance": null,
   "loop_enabled": true,
   "loop_color": "green",
+  "track_end_enabled": true,
+  "track_end_colors": ["cyan", "orange", "magenta"],
   "chase_period_ms": 2000,
   "meter_brightness": 127,
   "meter_gamma": 1.0,

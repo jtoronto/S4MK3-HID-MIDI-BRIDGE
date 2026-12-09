@@ -117,6 +117,27 @@ impl NiService {
     pub fn close(&mut self) {
         self.0.close();
     }
+
+    /// Submit a ring-only probe to the left side; no motor or screen output.
+    ///
+    /// # Errors
+    /// Returns an error if a service write fails.
+    #[cfg(feature = "attended-ni-ring")]
+    pub async fn probe_left_ring(
+        &mut self,
+        ring: Option<crate::screens::DeckRing>,
+    ) -> Result<(), Error> {
+        self.0.probe_left_ring(ring).await
+    }
+
+    /// Change only the left ring color, without writing its mode.
+    ///
+    /// # Errors
+    /// Returns a service write failure.
+    #[cfg(feature = "attended-ni-ring")]
+    pub async fn probe_left_ring_color(&mut self, color: u8) -> Result<(), Error> {
+        self.0.probe_left_ring_color(color).await
+    }
 }
 
 struct Macos(String);

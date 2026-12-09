@@ -168,7 +168,7 @@ mod tests {
         let ready = [DeckOutput {
             turntable: false,
             playing: false,
-            ring: Some(1),
+            ring: Some(crate::screens::DeckRing::Steady(1)),
         }; 2];
         std::fs::write(&path, b"idle")?;
         assert_eq!(trial.command(ready, 0)?, None);

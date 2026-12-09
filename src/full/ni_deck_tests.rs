@@ -1,5 +1,45 @@
 use super::{Deck, Translator, feedback::FeedbackState, leds::LedConfig};
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_ni_loop_flash_follows_focused_deck_and_clears_on_exit() {
+    use s4mk3_hid_midi_bridge::screens::DeckRing;
+
+    let mut colors = LedConfig::default();
+    let mut translator = Translator {
+        decks: [Deck::A, Deck::B],
+        ..Translator::default()
+    };
+    let mut feedback = FeedbackState::default();
+    feedback.loaded = [Some(true); 4];
+    feedback.internal = [Some(true); 4];
+    feedback.playing = [Some(false); 4];
+    let steady = |deck: usize| {
+        Some(DeckRing::Steady(
+            colors.deck_colors[deck].base() + colors.palette_active_intensity,
+        ))
+    };
+    let flash = Some(DeckRing::Flash(
+        colors.loop_color.base() + colors.palette_active_intensity,
+    ));
+    let rings = |t: &Translator, f: &FeedbackState, c: &LedConfig| {
+        t.ni_deck_output(f, c, true).map(|side| side.ring)
+    };
+
+    let [a, b, c] = [0, 1, 2].map(steady);
+    assert_eq!(rings(&translator, &feedback, &colors), [a, b]);
+    feedback.notes[0][6] = Some(127);
+    assert_eq!(rings(&translator, &feedback, &colors), [flash, b]);
+    translator.decks[0] = Deck::C;
+    assert_eq!(rings(&translator, &feedback, &colors), [c, b]);
+    translator.decks[0] = Deck::A;
+    colors.loop_enabled = false;
+    assert_eq!(rings(&translator, &feedback, &colors), [a, b]);
+    colors.loop_enabled = true;
+    feedback.notes[0][6] = Some(0);
+    assert_eq!(rings(&translator, &feedback, &colors), [a, b]);
+}
+
 #[test]
 fn ni_output_tracks_confirmed_feedback_for_the_deck_on_each_physical_side() -> anyhow::Result<()> {
     let colors = LedConfig::default();
@@ -30,7 +70,9 @@ fn ni_output_tracks_confirmed_feedback_for_the_deck_on_each_physical_side() -> a
     assert_eq!(
         right.map(|side| side.ring),
         [2, 3].map(|deck| {
-            Some(colors.deck_colors[deck].base() + colors.palette_active_intensity)
+            Some(s4mk3_hid_midi_bridge::screens::DeckRing::Steady(
+                colors.deck_colors[deck].base() + colors.palette_active_intensity,
+            ))
         })
     );
 

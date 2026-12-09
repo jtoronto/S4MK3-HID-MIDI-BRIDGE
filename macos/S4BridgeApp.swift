@@ -151,6 +151,8 @@ struct LedPreferences: Codable, Equatable {
     var tempoCenterTolerance: Double?
     var loopEnabled: Bool
     var loopColor: String
+    var trackEndEnabled: Bool
+    var trackEndColors: [String]
     var chasePeriodMs: Int
     var meterBrightness: Int
     var meterGamma: Double
@@ -184,7 +186,8 @@ struct LedPreferences: Codable, Equatable {
     func validate() throws {
         for (values, count, label) in [
             (deckColors, 4, "Deck colors"), (stemColors, 4, "Stem colors"),
-            (djayPadColors, 8, "Djay pad colors"), (fixedHotcueColors, 8, "Fixed hotcue colors")
+            (djayPadColors, 8, "Djay pad colors"), (fixedHotcueColors, 8, "Fixed hotcue colors"),
+            (trackEndColors, 3, "Track-end colors")
         ] {
             guard values.count == count, values.allSatisfy(Self.colors.contains) else {
                 throw AppError.invalid("\(label) requires \(count) supported colors.")
@@ -1919,8 +1922,17 @@ struct BridgeSettingsView: View {
                         .font(.caption).foregroundColor(.secondary)
                     Toggle("Flash the whole ring during loops", isOn: $controller.leds.loopEnabled)
                     PalettePicker(title: "Loop color", value: $controller.leds.loopColor)
-                    Text("Loop flash cadence belongs to the controller firmware. End-of-track warnings are unavailable.")
+                    Text("The controller sets the loop flash cadence.")
                         .font(.caption).foregroundColor(.secondary)
+                    if controller.run.usesAssignableFX {
+                        Toggle("Flash when a track is ending", isOn: $controller.leds.trackEndEnabled)
+                        if controller.leds.trackEndEnabled {
+                            ColorArrayEditor(title: "Track-end colors", labels: ["First", "Second", "Third"],
+                                             values: $controller.leds.trackEndColors)
+                        }
+                        Text("Requires the updated Djay 6 mapping. The track-end warning takes priority over loop flashing.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
                 }
                 section("Channel meters") {
                     Picker("Meter brightness", selection: $controller.leds.meterBrightness) {

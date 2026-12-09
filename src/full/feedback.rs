@@ -41,6 +41,7 @@ pub struct FeedbackState {
     pub eq_mode: [Option<bool>; 4],
     pub(super) resonance: Option<u8>,
     pub(super) magic_cue: [Option<bool>; 4],
+    pub(super) track_end_since: [Option<Duration>; 4],
     pub(super) favorites: [[super::favorites::Selection; 3]; 4],
     /// Confirmed per-deck THRU mode, not the global DVS-enable setting.
     pub thru: [Option<bool>; 4],
@@ -69,6 +70,7 @@ impl Default for FeedbackState {
             eq_mode: [None; 4],
             resonance: None,
             magic_cue: [None; 4],
+            track_end_since: [None; 4],
             favorites: Default::default(),
             thru: [None; 4],
             internal: [None; 4],
@@ -201,6 +203,7 @@ impl FeedbackState {
                     let changed = self.loaded[number] != Some(loaded);
                     self.loaded[number] = Some(loaded);
                     if !loaded {
+                        self.track_end_since[number] = None;
                         self.info.clear_deck(number);
                         self.notes[number][40..48].fill(None);
                         self.meters[number] = None;
@@ -214,6 +217,17 @@ impl FeedbackState {
         }
         if !matches!(kind, 0x80 | 0x90) || channel >= 5 {
             return false;
+        }
+        if channel < 4 && message.number == super::catalog::DJAY6_TRACK_END_NOTE {
+            let since = &mut self.track_end_since[channel];
+            return match (kind, message.value) {
+                (0x80, _) | (0x90, 0) => since.take().is_some(),
+                (0x90, 127) if since.is_none() => {
+                    *since = Some(now);
+                    true
+                }
+                _ => false,
+            };
         }
         let supported = if channel == 4 {
             number < 4

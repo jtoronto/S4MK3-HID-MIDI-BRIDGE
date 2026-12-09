@@ -243,7 +243,7 @@ async fn native_screens_and_decks_share_the_acquired_instance() {
     let desired = [DeckOutput {
         turntable: true,
         playing: true,
-        ring: Some(11),
+        ring: Some(crate::screens::DeckRing::Steady(11)),
     }; 2];
     let applied = session
         .set_deck_output_guarded(desired, |side| side == 1)

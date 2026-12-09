@@ -6,7 +6,7 @@ use anyhow::{Context as _, ensure};
 use tracing::{debug, info, warn};
 
 use super::feedback::FeedbackState;
-use super::leds::{LedConfig, LocalState, render_buttons};
+use super::leds::{Color, LedConfig, LocalState, render_buttons};
 use crate::bridge_runtime::controller::{self, Handle};
 
 const BUTTON_INTERVAL: Duration = Duration::from_millis(10);
@@ -226,26 +226,49 @@ fn render_button_frame(
     report
 }
 
+pub(super) fn loop_ring_active(config: &LedConfig, feedback: &FeedbackState, deck: usize) -> bool {
+    config.loop_enabled && feedback.notes[deck][6].is_some_and(|value| value != 0)
+}
+
+pub(super) fn track_end_ring_color(
+    config: &LedConfig,
+    feedback: &FeedbackState,
+    deck: usize,
+    now: Duration,
+) -> Option<Color> {
+    if !config.track_end_enabled || feedback.loaded[deck] == Some(false) {
+        return None;
+    }
+    let since = feedback.track_end_since[deck]?;
+    let phase = (now.saturating_sub(since).as_millis() / 250) % 3;
+    config
+        .track_end_colors
+        .get(usize::try_from(phase).ok()?)
+        .copied()
+}
+
 fn render_ring(
     config: &LedConfig,
     feedback: &FeedbackState,
     local: &LocalState,
     side: u8,
-    _now: Duration,
+    now: Duration,
 ) -> [u8; 41] {
     let deck = local.decks[usize::from(side)];
-    let looping = config.loop_enabled && feedback.notes[deck][6].is_some_and(|value| value != 0);
-    let color = if looping {
+    let looping = loop_ring_active(config, feedback, deck);
+    let warning = track_end_ring_color(config, feedback, deck, now);
+    let flashing = warning.is_some() || looping;
+    let color = warning.unwrap_or(if looping {
         config.loop_color
     } else {
         config.deck_colors[deck]
-    };
+    });
     let mut report = [0; 41];
     report[0] = 0x32;
     report[1] = side; // Physical side, not logical A/B/C/D.
     // Firmware flashes mode 3 until loop exit; mode 2 is a stationary spot.
-    report[2] = if looping { 3 } else { 2 };
-    if !looping {
+    report[2] = if flashing { 3 } else { 2 };
+    if !flashing {
         report[3..5].copy_from_slice(&local.ring_positions[usize::from(side)].to_le_bytes());
     }
     report[5] = color.base().saturating_add(config.palette_active_intensity);
@@ -284,8 +307,55 @@ fn render_meters(config: &LedConfig, feedback: &FeedbackState, now: Duration) ->
 
 #[cfg(test)]
 mod tests {
-    use super::super::leds::Color;
     use super::*;
+
+    #[test]
+    fn track_end_cycles_on_the_focused_ring_and_returns_to_loop_flash() {
+        use super::super::{catalog::DJAY6_TRACK_END_NOTE, feedback::Message};
+        let config = LedConfig::default();
+        let local = LocalState::default();
+        let mut feedback = FeedbackState::default();
+        feedback.notes[0][6] = Some(127);
+        let warning = Message {
+            status: 0x90,
+            number: DJAY6_TRACK_END_NOTE,
+            value: 127,
+        };
+        let start = Duration::from_secs(1);
+        assert!(feedback.apply(warning, start));
+        assert!(!feedback.apply(warning, start + Duration::from_millis(100)));
+        for (phase, color) in [
+            (0, Color::Cyan),
+            (250, Color::Orange),
+            (500, Color::Magenta),
+            (750, Color::Cyan),
+        ] {
+            let now = start + Duration::from_millis(phase);
+            let left = render_ring(&config, &feedback, &local, 0, now);
+            assert_eq!(left[2], 3);
+            assert_eq!(left[5], color.base() + config.palette_active_intensity);
+            assert_eq!(render_ring(&config, &feedback, &local, 1, now)[2], 2);
+        }
+        assert!(feedback.apply(
+            Message {
+                value: 0,
+                ..warning
+            },
+            start + Duration::from_secs(1)
+        ));
+        let left = render_ring(
+            &config,
+            &feedback,
+            &local,
+            0,
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(left[2], 3);
+        assert_eq!(
+            left[5],
+            Color::Green.base() + config.palette_active_intensity
+        );
+    }
 
     #[test]
     fn fx_mismatch_blinks_only_owned_buttons_and_restores_normal_feedback() {

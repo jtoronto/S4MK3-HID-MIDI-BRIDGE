@@ -97,12 +97,12 @@ const PLAYING: [DeckOutput; 2] = [
     DeckOutput {
         turntable: true,
         playing: true,
-        ring: Some(3),
+        ring: Some(crate::screens::DeckRing::Steady(3)),
     },
     DeckOutput {
         turntable: true,
         playing: true,
-        ring: Some(27),
+        ring: Some(crate::screens::DeckRing::Steady(27)),
     },
 ];
 
@@ -209,11 +209,11 @@ fn mixed_worker_preserves_pause_then_quiesces_before_closing_healthy_transport()
     });
     let resumed = [
         DeckOutput {
-            ring: Some(9),
+            ring: Some(crate::screens::DeckRing::Steady(9)),
             ..PLAYING[0]
         },
         DeckOutput {
-            ring: Some(33),
+            ring: Some(crate::screens::DeckRing::Steady(33)),
             ..PLAYING[1]
         },
     ];
@@ -287,7 +287,7 @@ fn assert_loss(gate_first_pair: bool) -> anyhow::Result<()> {
         resume,
     } = busy_worker(gate_first_pair, None)?;
     let pending = PLAYING.map(|output| DeckOutput {
-        ring: Some(9),
+        ring: Some(crate::screens::DeckRing::Steady(9)),
         ..output
     });
     control.queue_ni_decks(pending)?;
@@ -465,7 +465,7 @@ fn changed_trial_quiesces_before_restoring_baseline() -> anyhow::Result<()> {
     std::fs::write(&path, b"idle")?;
     let mut trial = trial::Trial::new(path.clone())?;
     let paused = [DeckOutput {
-        ring: Some(1),
+        ring: Some(crate::screens::DeckRing::Steady(1)),
         ..DeckOutput::default()
     }; 2];
     assert_eq!(trial.command(paused, 0)?, None);

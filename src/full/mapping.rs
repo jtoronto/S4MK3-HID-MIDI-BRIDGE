@@ -393,6 +393,20 @@ fn push_djay6_outputs(
             outputs,
             addresses,
             OutputSpec {
+                key_path: &format!("turntable{deck}.display.isApproachingEndOfSong"),
+                channel: deck - 1,
+                data: super::catalog::DJAY6_TRACK_END_NOTE,
+                message_type: 1,
+                meter: false,
+            },
+        )?;
+        if let Some(Value::Dictionary(row)) = outputs.last_mut() {
+            row.insert("controlType".into(), Value::String("button".into()));
+        }
+        push_output(
+            outputs,
+            addresses,
+            OutputSpec {
                 key_path: &format!("turntable{deck}.magicCuePointsActive"),
                 channel: deck - 1,
                 data: super::catalog::DJAY6_MAGIC_CC,

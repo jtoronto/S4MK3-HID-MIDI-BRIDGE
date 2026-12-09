@@ -29,8 +29,13 @@ pub const PACKET_BYTES: usize = 16 + PIXEL_BYTES + 4;
 pub struct DeckOutput {
     pub turntable: bool,
     pub playing: bool,
-    /// NI ring color value, or dark when absent.
-    pub ring: Option<u8>,
+    pub ring: Option<DeckRing>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeckRing {
+    Steady(u8),
+    Flash(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

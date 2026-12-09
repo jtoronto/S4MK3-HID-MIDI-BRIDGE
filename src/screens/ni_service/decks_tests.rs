@@ -1,6 +1,7 @@
 use super::{
     ACTIVE, Error, LOST, Pipe, Raster, Session, TestResult, YES, fixture, identity, protocol, watch,
 };
+use crate::screens::DeckRing;
 use crate::screens::ni_service::DeckOutput;
 use anyhow::Context;
 
@@ -14,6 +15,42 @@ fn drain(peer: &mut super::Wire) -> Vec<Vec<u8>> {
         messages.push(message);
     }
     messages
+}
+
+#[cfg(all(target_os = "macos", feature = "attended-ni-ring"))]
+#[tokio::test]
+async fn attended_probe_writes_only_left_ring_and_clears_it() -> TestResult {
+    let (bus, service) = fixture();
+    let (_cancel, rx) = watch::channel(false);
+    let (session, peer) = tokio::join!(
+        Session::connect(&bus, identity()?, rx),
+        service.handshake("S4ABC123", Some(&ACTIVE)),
+    );
+    let mut session = session?;
+    let mut peer = peer?;
+    for ring in [Some(DeckRing::Steady(30)), Some(DeckRing::Flash(38))] {
+        session.probe_left_ring(ring).await?;
+    }
+    session.probe_left_ring_color(14).await?;
+    session.probe_left_ring_color(58).await?;
+    session.probe_left_ring(Some(DeckRing::Steady(30))).await?;
+    session.probe_left_ring(None).await?;
+    assert_eq!(
+        drain(&mut peer.instance),
+        [
+            packet(0x036a_7343, 0, 30),
+            packet(0x036a_734c, 0, 1),
+            packet(0x036a_7343, 0, 38),
+            packet(0x036a_734c, 0, 2),
+            packet(0x036a_7343, 0, 14),
+            packet(0x036a_7343, 0, 58),
+            packet(0x036a_7343, 0, 30),
+            packet(0x036a_734c, 0, 1),
+            packet(0x036a_734c, 0, 0),
+            packet(0x036a_7343, 0, 0),
+        ]
+    );
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]
@@ -97,7 +134,7 @@ async fn deck_updates_are_safe_independent_and_preserve_screen_replies() -> Test
     let playing = DeckOutput {
         turntable: true,
         playing: true,
-        ring: Some(46),
+        ring: Some(DeckRing::Steady(46)),
     };
     session.set_deck_output([playing, off]).await?;
     let initial = drain(&mut peer.instance);
@@ -213,7 +250,7 @@ async fn guard_rejection_keeps_session_usable_and_retries_unapplied_side() -> Te
     let playing = DeckOutput {
         turntable: true,
         playing: true,
-        ring: Some(46),
+        ring: Some(DeckRing::Steady(46)),
     };
     let applied = session
         .set_deck_output_guarded([playing; 2], |side| side == 1)
@@ -247,7 +284,7 @@ async fn both_pauses_precede_any_configuration_on_transition_to_jog() -> TestRes
     let playing = DeckOutput {
         turntable: true,
         playing: true,
-        ring: Some(46),
+        ring: Some(DeckRing::Steady(46)),
     };
     session.set_deck_output([playing; 2]).await?;
     drain(&mut peer.instance);

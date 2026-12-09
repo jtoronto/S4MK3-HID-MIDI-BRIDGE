@@ -67,6 +67,18 @@ app stores its settings separately in
    (default `19100`). The inactive tile reads `OFF` until a length is
    received; the active tile turns green using MIDI feedback.
 
+### Jog-ring warnings
+
+With the updated Djay 6 mapping selected for `S4Djay6Assign`, the jog ring
+flashes when djay reports that the focused track is approaching its end.
+The warning can appear even when djay shows no warning on screen. Open
+**Settings → LEDs → Jog rings** to turn it off or customize the three
+colors. The defaults are cyan, orange, and magenta, changing every 250 ms.
+While the warning is active it takes priority over loop flashing; when
+djay clears it, the ring returns to the loop flash or normal deck color.
+Export an updated mapping under a new filename rather than overwriting
+your existing mapping.
+
 ### Controller Settings prototype
 
 Hold **A+C** or **B+D** together to open Settings on that side. A single
