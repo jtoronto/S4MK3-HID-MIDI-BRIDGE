@@ -115,31 +115,49 @@ struct MotorGateState {
     owner: Option<WheelOwner>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct FxPickup {
     acquired: bool,
-    /// Ordered-feedback window for our own outstanding values: low, high, latest.
-    pending: Option<(u8, u8, u8)>,
+    // Replies can arrive out of order, even after djay reports the newest value.
+    recent_until_ms: [u64; 128],
+}
+
+impl Default for FxPickup {
+    fn default() -> Self {
+        Self {
+            acquired: false,
+            recent_until_ms: [0; 128],
+        }
+    }
 }
 
 impl FxPickup {
-    fn observe(&mut self, old: Option<u8>, value: Option<u8>, physical: Option<u8>) {
-        if let Some((low, high, latest)) = self.pending {
-            if value == Some(latest) {
-                self.pending = None;
-            } else if value.is_some_and(|value| !(low..=high).contains(&value)) {
-                *self = Self::default();
-            }
-        } else if value != old
+    const ECHO_WINDOW_MS: u64 = 100;
+
+    fn observe(&mut self, old: Option<u8>, value: Option<u8>, physical: Option<u8>, now: Duration) {
+        let now_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+        if value
+            .and_then(|value| self.recent_until_ms.get(usize::from(value)))
+            .is_some_and(|&until| now_ms < until)
+        {
+            return;
+        }
+        if value != old
             && value
                 .zip(physical)
                 .is_none_or(|(value, physical)| value.abs_diff(physical) > 1)
         {
-            self.acquired = false;
+            *self = Self::default();
         }
     }
 
-    fn accepts(&mut self, previous: Option<u8>, value: u8, software: Option<u8>) -> bool {
+    fn accepts(
+        &mut self,
+        previous: Option<u8>,
+        value: u8,
+        software: Option<u8>,
+        now: Duration,
+    ) -> bool {
         let Some(software) = software else {
             return false;
         };
@@ -150,8 +168,8 @@ impl FxPickup {
                 });
         }
         if self.acquired {
-            let (low, high, _) = self.pending.unwrap_or((software, software, software));
-            self.pending = Some((low.min(value), high.max(value), value));
+            let now_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+            self.recent_until_ms[usize::from(value)] = now_ms.saturating_add(Self::ECHO_WINDOW_MS);
         }
         self.acquired
     }
@@ -205,7 +223,8 @@ struct Translator {
     fx_positions: [[Option<u8>; 4]; 2],
     fx_sync: FxSync,
     fx_values: [[Option<u8>; 6]; 4],
-    fx_pickup: [[FxPickup; 6]; 4],
+    fx_revisions: [[u64; 6]; 4],
+    fx_pickup: Box<[[FxPickup; 6]]>,
     fx_browse_anchors: [[Option<u8>; 3]; 2],
     eq_selecting: bool,
     thru: [Option<bool>; 4],
@@ -258,7 +277,8 @@ impl Default for Translator {
             fx_positions: [[None; 4]; 2],
             fx_sync: FxSync::default(),
             fx_values: [[None; 6]; 4],
-            fx_pickup: [[FxPickup::default(); 6]; 4],
+            fx_revisions: [[0; 6]; 4],
+            fx_pickup: vec![[FxPickup::default(); 6]; 4].into_boxed_slice(),
             fx_browse_anchors: [[None; 3]; 2],
             eq_selecting: false,
             thru: [None; 4],
@@ -844,9 +864,9 @@ impl Translator {
             djay6_mixer: self.djay6_led_state(),
             stem_fx_slot: self.stem_fx_slot,
             fx_positions: self.fx_positions,
-            fx_acquired: self
-                .fx_pickup
-                .map(|strip| strip.map(|pickup| pickup.acquired)),
+            fx_acquired: std::array::from_fn(|deck| {
+                std::array::from_fn(|slot| self.fx_pickup[deck][slot].acquired)
+            }),
         }
     }
 
@@ -972,6 +992,7 @@ impl Translator {
                                     previous_fx[side][knob],
                                     value,
                                     self.fx_values[usize::from(channel)][slot],
+                                    self.jog_now,
                                 ) {
                                     continue;
                                 }
@@ -1941,15 +1962,20 @@ impl Translator {
         for (deck, pickup) in self.fx_pickup.iter_mut().enumerate() {
             if let Some(side) = self.fx.iter().position(|mask| mask & (1 << deck) != 0) {
                 for (slot, state) in pickup.iter_mut().enumerate() {
+                    if self.fx_revisions[deck][slot] == feedback.fx_revisions[deck][slot] {
+                        continue;
+                    }
                     state.observe(
                         self.fx_values[deck][slot],
                         feedback.fx_values[deck][slot],
                         self.fx_positions[side][slot.min(3)],
+                        self.jog_now,
                     );
                 }
             }
         }
         self.fx_values = feedback.fx_values;
+        self.fx_revisions = feedback.fx_revisions;
         for deck in 0..4 {
             let selected = if self.djay6_mixer.is_some() {
                 feedback.info.jump_restore_index(deck)
@@ -4366,6 +4392,132 @@ mod tests {
             run(&mut state, &[Control::Slider("fx1_knob_1", 1.0)])?,
             [[0xb0, 32, 127], [0xb2, 32, 127]]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_sent_value_can_be_a_real_software_edit_after_the_echo_window() {
+        let mut pickup = FxPickup::default();
+        let start = Duration::from_millis(1);
+        assert!(pickup.accepts(Some(0), 4, Some(0), start));
+        assert!(pickup.accepts(Some(4), 9, Some(0), start));
+        pickup.observe(Some(0), Some(9), Some(9), start);
+        pickup.observe(Some(9), Some(4), Some(9), start + Duration::from_millis(99));
+        assert!(pickup.acquired);
+        pickup.observe(
+            Some(9),
+            Some(4),
+            Some(9),
+            start + Duration::from_millis(100),
+        );
+        assert!(!pickup.accepts(Some(9), 12, Some(4), start + Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn reordered_dry_wet_replies_do_not_drop_six_routes_mid_sweep() -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx: [0b1111, 0],
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        let mut decoder = feedback::Decoder::default();
+        let mut report = |value, affected_only: bool| {
+            for cc in 35..=37 {
+                for deck in 0..4 {
+                    if !affected_only || cc == 36 || (cc == 35 && deck >= 2) {
+                        decoder.feed(&[0xb0 | deck, cc, value], |message| {
+                            feedback.apply(message, Duration::ZERO);
+                        });
+                    }
+                }
+            }
+            feedback.clone()
+        };
+        let knob = |value: u8| Control::Slider("fx1_dry_wet", f32::from(value) / 127.0);
+        state.observe_analog(&[knob(0)])?;
+        state.sync_front_panel(&report(0, false), &mut Vec::new())?;
+        for value in [1, 3, 4, 5, 7, 9] {
+            assert_eq!(run(&mut state, &[knob(value)])?.len(), 12);
+        }
+        state.sync_front_panel(&report(9, false), &mut Vec::new())?;
+        for value in [10, 12] {
+            assert_eq!(run(&mut state, &[knob(value)])?.len(), 12);
+        }
+        state.sync_front_panel(&report(4, true), &mut Vec::new())?;
+        for value in [14, 18, 127, 0] {
+            assert_eq!(run(&mut state, &[knob(value)])?.len(), 12, "value {value}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dry_wet_reversal_to_cached_position_does_not_drop_pickup_on_delayed_echo()
+    -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx: [0b1111, 0],
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        let mut decoder = feedback::Decoder::default();
+        for deck in 0..4 {
+            decoder.feed(&[0xb0 | deck, 35, 64, 36, 64, 37, 64], |message| {
+                feedback.apply(message, Duration::ZERO);
+            });
+        }
+        let knob = |value: u8| Control::Slider("fx1_dry_wet", f32::from(value) / 127.0);
+        state.observe_analog(&[knob(64)])?;
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        assert_eq!(run(&mut state, &[knob(96)])?.len(), 12);
+        assert_eq!(run(&mut state, &[knob(64)])?.len(), 12);
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        decoder.feed(&[0xb3, 37, 96], |message| {
+            feedback.apply(message, Duration::ZERO);
+        });
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        let output = run(&mut state, &[knob(0)])?;
+        assert_eq!(output.len(), 12);
+        assert!(output.contains(&[0xb3, 37, 0]));
+        Ok(())
+    }
+
+    #[test]
+    fn four_deck_dry_wet_sweep_picks_up_all_slots_with_lagging_feedback() -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx: [0b1111, 0],
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        let mut decoder = feedback::Decoder::default();
+        state.observe_analog(&[Control::Slider("fx1_dry_wet", 0.0)])?;
+        for channel in 0..4 {
+            decoder.feed(&[0xb0 | channel, 35, 127, 36, 0, 37, 0], |message| {
+                feedback.apply(message, Duration::ZERO);
+            });
+        }
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+
+        let mut previous: Vec<[u8; 3]> = Vec::new();
+        for (step, value) in [21_u8, 63, 86, 127, 86, 63, 21, 0].into_iter().enumerate() {
+            let output = run(
+                &mut state,
+                &[Control::Slider("fx1_dry_wet", f32::from(value) / 127.0)],
+            )?;
+            let ccs = if step < 3 { 36..=37 } else { 35..=37 };
+            let mut expected = ccs
+                .flat_map(|cc| (0..4).map(move |channel| [0xb0 | channel, cc, value]))
+                .collect::<Vec<_>>();
+            let mut actual = output.clone();
+            actual.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(actual, expected, "hardware value {value}");
+            for message in previous {
+                decoder.feed(&message, |message| {
+                    feedback.apply(message, Duration::ZERO);
+                });
+            }
+            state.sync_front_panel(&feedback, &mut Vec::new())?;
+            previous = output;
+        }
         Ok(())
     }
 

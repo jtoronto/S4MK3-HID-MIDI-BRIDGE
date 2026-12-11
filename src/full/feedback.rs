@@ -49,6 +49,7 @@ pub struct FeedbackState {
     pub internal: [Option<bool>; 4],
     /// Canonical FX parameters 1-3, then independent slot wet/dry values.
     pub fx_values: [[Option<u8>; 6]; 4],
+    pub(super) fx_revisions: [[u64; 6]; 4],
     pub mute_fx: Option<bool>,
     pub(super) stem_fx: [stem_fx::Feedback; 4],
     pub(super) mixer_enabled: [Option<bool>; 4],
@@ -75,6 +76,7 @@ impl Default for FeedbackState {
             thru: [None; 4],
             internal: [None; 4],
             fx_values: [[None; 6]; 4],
+            fx_revisions: [[0; 6]; 4],
             mute_fx: None,
             stem_fx: [stem_fx::Feedback::default(); 4],
             mixer_enabled: [None; 4],
@@ -165,7 +167,10 @@ impl FeedbackState {
             return Some(changed);
         }
         if deck < 4 && (32..38).contains(&message.number) {
-            let value = &mut self.fx_values[deck][usize::from(message.number - 32)];
+            let slot = usize::from(message.number - 32);
+            let revision = &mut self.fx_revisions[deck][slot];
+            *revision = revision.wrapping_add(1);
+            let value = &mut self.fx_values[deck][slot];
             let changed = *value != Some(message.value);
             *value = Some(message.value);
             return Some(changed);
