@@ -57,7 +57,10 @@ app stores its settings separately in
    its normal deck color. Re-export and select the updated mapping to get
    bank feedback; no per-control MIDI settings need editing.
 
-   **Known startup limitation:** If Magic Cue Points is already enabled
+   **Known feedback limitation:** The lamp shows the last state djay
+   reported. It can stay cyan after switching back to ordinary Hot Cues
+   if djay does not send the off update. Check the cue bank in djay rather
+   than relying on the lamp alone. If Magic Cue Points is already enabled
    when the bridge starts, **HOTCUE** may show white instead of cyan. While
    on the Hot Cue page, press **HOTCUE** twice to switch away and back; this
    restored the cyan indication in the live test.

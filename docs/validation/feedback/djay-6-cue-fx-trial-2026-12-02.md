@@ -114,6 +114,26 @@ invalidate that observation. The djay version was not independently checked
 in this retest. The task-owned temporary capture is
 `/tmp/djay6-magic-probe.gACLvo/capture.log`; it is not durable evidence.
 
+### December 10 UTC: missing off feedback reproduced on Deck B
+
+The operator's Dev 03 MIDI capture showed `B1 75 7F` when Magic Cue turned
+on, but no `B1 75 00` when the bank returned to regular Hot Cues. An
+isolated virtual MIDI probe then replayed the same Deck B toggle
+(`91 4C 7F`, `81 4C 00`) with a second feedback route attached directly
+to the toggle:
+
+| Observation | Top-level CC 117 | Embedded CC 119 |
+| --- | --- | --- |
+| Mapping attachment | `B1 75 00` | `B1 77 00` |
+| First toggle | `B1 75 7F` | `B1 77 7F` |
+| Second toggle, regular Hot Cues confirmed by operator | No update | No update |
+
+The second toggle switched the bank, but neither route reported off.
+The probe exited normally and did not open the S4. This reproduces the
+missing feedback outside the bridge; it does not establish that every
+deck or toggle path is affected. Pad Note Offs are not bank-state
+feedback. The production mapping and lamp logic were not changed.
+
 ## Deck A REC + pad 1, ordinary cues
 
 With the operator confirming muted playback away from an existing practice

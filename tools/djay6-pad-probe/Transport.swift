@@ -75,12 +75,12 @@ func runLive() throws {
             packet = UnsafePointer(MIDIEventPacketNext(packet))
         }
     }, "create MIDI destination")
-    log.write("LIVE \(endpointName); commands: hotcue, stems, magic, quit")
+    log.write("LIVE \(endpointName); commands: hotcue, stems, magic, magic-b, quit")
     while let line = readLine() {
         let input = line.trimmingCharacters(in: .whitespacesAndNewlines)
         if input == "quit" { break }
         guard let messages = command(input) else {
-            log.write("invalid command; use hotcue, stems, magic, quit")
+            log.write("invalid command; use hotcue, stems, magic, magic-b, quit")
             continue
         }
         for message in messages {

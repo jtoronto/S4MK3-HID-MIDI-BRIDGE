@@ -18,6 +18,10 @@ struct Message: Equatable {
 }
 
 func command(_ input: String) -> [Message]? {
+    if input == "magic-b" {
+        return [Message(status: 0x91, data: 76, value: 127),
+                Message(status: 0x81, data: 76, value: 0)]
+    }
     let note: UInt8
     switch input {
     case "hotcue": note = 60
@@ -27,6 +31,22 @@ func command(_ input: String) -> [Message]? {
     }
     return [Message(status: 0x90, data: note, value: 127),
             Message(status: 0x80, data: note, value: 0)]
+}
+
+func deckBMapping() throws -> Data {
+    let toggle: [String: Any] = [
+        "keyPath": "turntable2.toggleMagicCuePoints", "midiChannel": 1,
+        "midiData": 76, "midiMessageType": 1,
+        "output": ["midiData": 119, "midiMessageType": 3]
+    ]
+    let feedback: [String: Any] = [
+        "keyPath": "turntable2.magicCuePointsActive", "midiChannel": 1,
+        "midiData": 117, "midiMessageType": 3, "midiMinValue": 0, "midiMaxValue": 127
+    ]
+    return try PropertyListSerialization.data(
+        fromPropertyList: ["name": "D6 Deck B Magic Cue Feedback", "endpointName": endpointName,
+                           "schemeVersion": 1, "version": 0,
+                           "controls": [toggle], "outputs": [feedback]], format: .xml, options: 0)
 }
 
 func mapping() throws -> Data {
@@ -63,6 +83,7 @@ func selfTest() throws {
     }
     try require(command("other") == nil, "invalid command")
     try require(command("magic")?.map(\.ump) == [0x2090_3e7f, 0x2080_3e00], "UMP")
+    try require(command("magic-b")?.map(\.ump) == [0x2091_4c7f, 0x2081_4c00], "Deck B UMP")
     guard let root = try PropertyListSerialization.propertyList(from: mapping(), format: nil) as? [String: Any],
           let controls = root["controls"] as? [[String: Any]],
           let outputs = root["outputs"] as? [[String: Any]] else {
@@ -99,18 +120,19 @@ func selfTest() throws {
 }
 
 let help = """
-Usage: djay6-pad-probe --help | --self-test | --mapping PATH | --live
-  --live: hotcue, stems, magic, quit
+Usage: djay6-pad-probe --help | --self-test | --mapping PATH | --deck-b-mapping PATH | --live
+  --live: hotcue, stems, magic, magic-b, quit
   --mapping PATH: create isolated mapping without overwrite
 """
 do {
     switch Array(CommandLine.arguments.dropFirst()) {
     case [], ["--help"]: print(help)
     case ["--self-test"]: try selfTest()
-    case let args where args.count == 2 && args[0] == "--mapping":
+    case let args where args.count == 2 && ["--mapping", "--deck-b-mapping"].contains(args[0]):
         let url = URL(fileURLWithPath: args[1])
         guard url.pathExtension == "djayMidiMapping" else { throw ProbeError.message("invalid mapping extension") }
-        try mapping().write(to: url, options: .withoutOverwriting)
+        let data = try args[0] == "--deck-b-mapping" ? deckBMapping() : mapping()
+        try data.write(to: url, options: .withoutOverwriting)
         print(url.path)
     case ["--live"]: try runLive()
     default: throw ProbeError.message("invalid arguments; use --help")
