@@ -9,7 +9,7 @@ use tracing::{info, warn};
 
 pub const PORT_NAME: &str = "S4 MK3 MIDI";
 pub const DJAY6_PORT_NAME: &str = "S4Djay6FX";
-pub const DJAY6_ASSIGNABLE_PORT_NAME: &str = "S4Djay6Assign";
+pub const DJAY6_ASSIGNABLE_PORT_NAME: &str = "Traktor Kontrol S4 MK3 Bridge (djay 6)";
 
 pub struct MidiBridge {
     connection: crate::midi_transport::Output,

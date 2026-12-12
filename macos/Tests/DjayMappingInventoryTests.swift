@@ -3,7 +3,7 @@ import XCTest
 
 final class DjayMappingInventoryTests: XCTestCase {
     private let full = "S4 MK3 MIDI Full"
-    private let assignable = "S4Djay6Assign"
+    private let assignable = "Traktor Kontrol S4 MK3 Bridge (djay 6)"
 
     private func mapping(_ endpoint: String, zero: Bool = true, extra: Bool = false) throws -> Data {
         var control: [String: Any] = [
@@ -37,6 +37,7 @@ final class DjayMappingInventoryTests: XCTestCase {
         XCTAssertEqual(check(), .missing)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         try mapping(full).write(to: directory.appendingPathComponent("Djay 6 Assignable FX.djayMidiMapping"))
+        try mapping("S4Djay6Assign").write(to: directory.appendingPathComponent("Old trial.djayMidiMapping"))
         XCTAssertEqual(check(), .missing)
         let older = directory.appendingPathComponent("Older.djayMidiMapping")
         let oldBytes = try mapping(assignable, zero: false)

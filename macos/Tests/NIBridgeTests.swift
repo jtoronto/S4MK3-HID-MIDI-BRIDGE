@@ -75,7 +75,7 @@ final class NIBridgeTests: XCTestCase {
         model.run.oscLoopFeedback = true
         model.run.oscLoopRefresh = true
         model.run.oscLoopPort = 19102
-        XCTAssertEqual(model.run.mappingEndpoint, "S4Djay6Assign")
+        XCTAssertEqual(model.run.mappingEndpoint, "Traktor Kontrol S4 MK3 Bridge (djay 6)")
         let ready = expectation(description: "managed ready")
         let initial = expectation(description: "NI readiness resends tension")
         let updated = expectation(description: "live tension reached child")

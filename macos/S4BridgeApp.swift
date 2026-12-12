@@ -27,7 +27,9 @@ enum BridgeProfile: String, Codable, CaseIterable {
     var title: String {
         switch self {
         case .full: return "Djay 5 — Full controller + LED feedback"
-        case .assignableFX: return "Djay 6 — Assignable FX (Trial)"
+        case .assignableFX:
+            let version = Bundle.main.object(forInfoDictionaryKey: "S4BridgeReleaseVersion") as? String
+            return version.map { "Traktor Kontrol S4 MK3 Bridge \($0)" } ?? "Traktor Kontrol S4 MK3 Bridge"
         case .minimal: return "Minimal MIDI (Play, Cue, faders)"
         case .probe: return "HID probe (no MIDI)"
         }
@@ -49,7 +51,9 @@ struct RunPreferences: Codable, Equatable {
     var usesAssignableFX: Bool { effectiveProfile == .assignableFX }
     var checksDjayMapping: Bool { effectiveProfile.isFullController }
     var mappingName: String { usesAssignableFX ? "Djay 6 Assignable FX" : "S4 MK3 Bridge" }
-    var mappingEndpoint: String { usesAssignableFX ? "S4Djay6Assign" : "S4 MK3 MIDI Full" }
+    var mappingEndpoint: String {
+        usesAssignableFX ? "Traktor Kontrol S4 MK3 Bridge (djay 6)" : "S4 MK3 MIDI Full"
+    }
     var mappingFlags: [String] { usesAssignableFX ? ["--djay6-assignable"] : [] }
     var availableProfiles: [BridgeProfile] {
         BridgeProfile.allCases.filter { mode == .direct || $0.isFullController }
@@ -1650,7 +1654,8 @@ final class BridgeController: ObservableObject {
         let panel = NSSavePanel()
         panel.title = "Install Djay mapping"
         panel.prompt = "Install"
-        panel.nameFieldStringValue = "\(settings.mappingName).djayMidiMapping"
+        let suggestedName = settings.usesAssignableFX ? settings.effectiveProfile.title : settings.mappingName
+        panel.nameFieldStringValue = "\(suggestedName).djayMidiMapping"
         panel.canCreateDirectories = true
         panel.directoryURL = mappingDirectory
         guard panel.runModal() == .OK, let url = panel.url else { return }

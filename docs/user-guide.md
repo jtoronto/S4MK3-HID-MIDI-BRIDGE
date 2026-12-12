@@ -56,6 +56,9 @@ without blocking startup. If it warns, use **Install Djay mapping…** and
 save under a new filename. A compatible file on disk does not mean djay
 has selected it; confirm the mapping in djay's MIDI settings.
 
+If you're using a djay 6 development build, follow the separate
+[djay 6 setup guide](guides/djay-6-macos-development.md).
+
 ### Windows setup
 
 Use **Windows 11 25H2 or later on an x64 PC**. Both bridge modes require

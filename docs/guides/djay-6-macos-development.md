@@ -8,17 +8,22 @@ Open **S4 MK3 Bridge Djay 6 Dev** from the development installer. The
 app stores its settings separately in
 `~/Library/Application Support/S4 MK3 Bridge Djay 6 Dev/`.
 
-1. In **Settings → Bridge**, select **Djay 6 — Assignable FX (Trial)** while
-   stopped. Choose **Direct HID** with the S4 screens enabled, or **NI
-   Bridge** with NIHardwareService running and Traktor closed. Then start
-   the bridge. Both modes use the same djay mapping and saved FX settings.
+1. In **Settings → Bridge**, select **Traktor Kontrol S4 MK3 Bridge**
+   followed by the bridge version while stopped. Choose **Direct HID** with
+   the S4 screens enabled, or **NI Bridge** with NIHardwareService running
+   and Traktor closed. Then start the bridge. Both modes use the same djay
+   mapping and saved FX settings.
    If NI Bridge can’t reach NIHardwareAgent, choose **Restart Native
    Instruments screen driver** from the S4 menu, then try **Start bridge**
    again.
-2. Use **Install Djay mapping…** to export this build’s updated mapping
-   under a new filename. In djay, select that new copy for `S4Djay6Assign`.
-   Older mappings lack the new Stems EQ and Filter Resonance bindings.
-   Keep your existing mapping as a fallback.
+2. Use **Install Djay mapping…** to export this build’s updated mapping.
+   In djay, select **Traktor Kontrol S4 MK3 Bridge** followed by the bridge
+   version under the **Traktor Kontrol S4 MK3 Bridge (djay 6)** MIDI device.
+   The configuration name is embedded in the export; renaming the file
+   does not change what djay 6 shows. The MIDI device name stays the same
+   across bridge releases. Trial exports point to `S4Djay6Assign` and won't
+   match the new device, so export a fresh copy. Keep your existing mappings
+   for use with older builds. The djay 5 device is unchanged.
 3. Hold **Shift** and press an FX button. The screen separates the current
    assignment from the highlight. Turn **MOVE** to scroll, press **LOOP**
    to confirm, or press **MOVE** to cancel. Confirmed choices are saved
@@ -47,7 +52,7 @@ app stores its settings separately in
    that slot. Deck lights stay dark until both selection and enable state
    are known. The expanded build needs its new bundled mapping: export
    under a new filename instead of replacing your existing mapping, then
-   select the new copy for `S4Djay6Assign`. The MIDI-only probe verified
+   select the new copy for the djay 6 MIDI device. The MIDI-only probe verified
    Filter and Echo selection and enabled state, without OSC.
 5. Press **HOTCUE** while already on that page to switch cue banks. Hold
    **REC** and press a cue pad or **PLAY** to pre-trigger. Scheduled start
@@ -72,7 +77,7 @@ app stores its settings separately in
 
 ### Jog-ring warnings
 
-With the updated Djay 6 mapping selected for `S4Djay6Assign`, the jog ring
+With the updated mapping selected for the djay 6 MIDI device, the jog ring
 flashes when djay reports that the focused track is approaching its end.
 The warning can appear even when djay shows no warning on screen. Open
 **Settings → LEDs → Jog rings** to turn it off or customize the three
@@ -129,8 +134,8 @@ from djay's **Audio** tab in each affected slot. Clicking the tab without
 loading an effect is not enough. No automatic MIDI switch back to Audio has
 been verified.
 
-Export a fresh **Djay 6 — Assignable FX** mapping under a new filename, select
-it for **S4Djay6Assign** in djay. Older mappings lack the
+Export a fresh versioned mapping under a new filename and select
+it for the djay 6 MIDI device. Older mappings lack the
 favorite-selection and readback routes; use **All** with those mappings.
 If upgrading from the first Favorites demo, re-export its mapping too:
 the older export can recognize the first-favorite binding without selecting it.
@@ -152,10 +157,10 @@ on the strip agree and djay has confirmed the joining deck's state for that
 slot. An empty strip leaves the joining deck's slot states unchanged.
 
 For either sync behavior, use **Install Djay mapping…** to export a fresh
-**Djay 6 — Assignable FX** mapping under a new filename, then select it for
-**S4Djay6Assign** in djay. Older exports still support
-ordinary pickup but do not have the one-shot sync bindings. Keep your
-existing mapping for rollback.
+versioned mapping under a new filename, then select it for the djay 6
+MIDI device. Older exports that lack the one-shot sync bindings support
+only ordinary pickup on their matching devices. Keep your existing
+mapping for rollback.
 
 ### Run a local demo from source
 

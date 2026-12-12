@@ -70,7 +70,7 @@ pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result
     );
     root.insert(
         "name".into(),
-        Value::String("Djay 6 — Assignable FX".into()),
+        Value::String(concat!("Traktor Kontrol S4 MK3 Bridge ", env!("CARGO_PKG_VERSION")).into()),
     );
     let controls = root
         .get_mut("controls")
