@@ -2,7 +2,7 @@
 
 use super::{Address, feedback::Message};
 
-// Twelve collision-free banks of 64 Note inputs and matching CC outputs.
+// Canonical CoreMIDI banks and feedback cache addresses.
 pub(super) const COUNT: u8 = 64;
 const BANKS: [[(u8, u8); 3]; 4] = [
     [(8, 64), (12, 64), (5, 64)],
@@ -16,6 +16,29 @@ pub(super) const fn address(deck: usize, slot: usize, index: u8) -> Address {
     Address {
         channel,
         number: start + index,
+    }
+}
+
+pub(super) const fn command(deck: usize, slot: usize, index: u8, core_midi: bool) -> Address {
+    let native = address(deck, slot, index);
+    if core_midi {
+        return native;
+    }
+    // On BLOOP avoid stem routing commands, track-end replies and mixer PFL replies.
+    match (native.channel, native.number) {
+        (8..=11, 80..=94) => Address {
+            channel: native.channel - 8,
+            number: native.number + 26,
+        },
+        (12..=15, 118) => Address {
+            channel: native.channel - 12,
+            number: 121,
+        },
+        (7, 0..=3) => Address {
+            channel: 3,
+            number: 122 + native.number,
+        },
+        _ => native,
     }
 }
 

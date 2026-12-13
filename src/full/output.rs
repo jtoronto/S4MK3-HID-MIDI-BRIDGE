@@ -49,7 +49,6 @@ impl<'a> LedOutput<'a> {
             );
         }
         info!("LED_FEEDBACK_ACTIVE: software state starts unknown; deck/routing lights are local");
-        info!("END_WARNING_UNAVAILABLE: no verified Djay remaining-time/end-warning output");
         Ok(Self {
             hid,
             native_rings,
@@ -308,6 +307,25 @@ fn render_meters(config: &LedConfig, feedback: &FeedbackState, now: Duration) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ni_owner_excludes_native_ring_initialization_updates_and_clear() -> anyhow::Result<()> {
+        // This handle rejects every write except buttons and meters.
+        let hid = Handle::Offline;
+        let mut output = LedOutput::new(&hid, false)?;
+        let mut feedback = FeedbackState::default();
+        feedback.notes[0][6] = Some(127);
+        feedback.track_end_since[0] = Some(Duration::ZERO);
+        let config = LedConfig::default();
+        let local = LocalState::default();
+        for millis in [0, 250, 500] {
+            output.tick(&config, &feedback, &local, Duration::from_millis(millis))?;
+        }
+        assert!(output.buttons.is_some());
+        assert_eq!(output.rings, [None; 2]);
+        output.clear()
+    }
 
     #[test]
     fn track_end_cycles_on_the_focused_ring_and_returns_to_loop_flash() {

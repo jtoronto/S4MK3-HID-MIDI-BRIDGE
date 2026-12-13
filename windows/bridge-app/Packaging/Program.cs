@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Xml.Linq;
 using S4Bridge.Core;
 
 if (args.Length != 7) throw new ArgumentException("Expected publish-root, assets-json, retained-inventory-root, engine-mode, screen-supervisor, screen-worker, screen-inventory.");
@@ -34,12 +33,8 @@ var screenInventoryIncluded = screenEnabled && screenInventory.Length > 0;
 if (!hostOnly)
 {
     PackageValidation.RequireX64Executable(engine);
-    var mapping = XDocument.Load(Path.Combine(app, "Resources", "S4 MK3 Bridge Windows.djayMidiMapping"));
-    var endpoint = mapping.Root?.Element("dict")?.Elements("key")
-        .SingleOrDefault(key => key.Value == "endpointName")?.ElementsAfterSelf().FirstOrDefault();
-    if (mapping.Root?.Name.LocalName != "plist" ||
-        endpoint?.Name.LocalName != "string" || endpoint.Value != BloopEndpoint.PortName)
-        throw new InvalidDataException("Bundled mapping lacks the Windows BLOOP endpoint identity.");
+    foreach (var assignable in new[] { false, true })
+        DjayMapping.Validate(Path.Combine(app, "Resources", DjayMapping.FileName(assignable)), assignable);
 }
 else if (File.Exists(engine)) throw new InvalidDataException("Host-only publish must not contain an engine.");
 if (screenEnabled)
@@ -153,8 +148,9 @@ var description = hostOnly
     : "INTEGRATION PACKAGE, NOT PHYSICALLY ACCEPTED. Actual Rust binary included. Verify engine identity, Windows GUI, MIDI, HID, motors, screens and audio before product acceptance.";
 File.WriteAllText(Path.Combine(app, "PACKAGE-STATUS.txt"), description +
     "\nSelf-contained .NET 10.0.14 win-x64. Run S4Bridge.exe. No Rust/Cargo/.NET tools required." +
-    "\nScreen route is unavailable unless an accepted engine-managed declaration is supplied; no automatic NI stop." +
-    "\nOriginal Djay mappings are create-only preserved. Host preferences: LOCALAPPDATA\\S4 MK3 Bridge." +
+    "\nNI Bridge provides screens via NIHardwareService. Normal Direct HID has no screens." +
+    (hostOnly ? "" : $"\nSelect the matching mapping for {BloopEndpoint.PortName}: {DjayMapping.Configuration} (djay 6, default) or djay 5.") +
+    "\nSave under a new filename to keep existing mappings. Host preferences: LOCALAPPDATA\\S4 MK3 Bridge." +
     (inventory is null
         ? "\nEngine and host dependency inventory is not included; review distribution requirements before sharing."
         : "") +

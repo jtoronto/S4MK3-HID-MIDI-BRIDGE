@@ -7,6 +7,7 @@ DOTNET="${DOTNET:-dotnet}"
 OUTPUT=""
 ENGINE=""
 MAPPING=""
+DJAY6_MAPPING=""
 INVENTORY="${S4_BRIDGE_LICENSE_INVENTORY:-}"
 SCREEN_ACCESS=""
 SCREEN_SUPERVISOR=""
@@ -20,6 +21,7 @@ while (($#)); do
         --output) OUTPUT="$2"; shift 2 ;;
         --engine) ENGINE="$2"; shift 2 ;;
         --mapping) MAPPING="$2"; shift 2 ;;
+        --djay6-mapping) DJAY6_MAPPING="$2"; shift 2 ;;
         --inventory) INVENTORY="$2"; shift 2 ;;
         --screen-access) SCREEN_ACCESS="$2"; shift 2 ;;
         --screen-supervisor) SCREEN_SUPERVISOR="$2"; shift 2 ;;
@@ -30,7 +32,7 @@ while (($#)); do
 done
 [[ -n "$OUTPUT" ]] || fail "Pass --output with a fresh absolute directory."
 [[ "$OUTPUT" == /* ]] || fail "--output must be absolute."
-[[ ! -e "$OUTPUT" && ! -e "$OUTPUT.zip" ]] || fail "Output exists; preserve it and choose a new path."
+[[ ! -e "$OUTPUT" && ! -e "$OUTPUT.zip" && ! -e "$OUTPUT.zip.sha256" ]] || fail "Output exists; preserve it and choose a new path."
 if [[ -n "$INVENTORY" ]]; then
     [[ -d "$INVENTORY/notices" && -f "$INVENTORY/nuget-license-manifest.json" ]] ||
         fail "Pass --inventory pointing to the retained reviewed license/runtime inventory."
@@ -39,8 +41,10 @@ fi
 if [[ "$MODE" == "engine-integration" ]]; then
     [[ -f "$ENGINE" ]] || fail "Pass --engine with the actual worker-built win-x64 Rust binary, or explicitly select --host-only."
     [[ -f "$MAPPING" ]] || fail "Pass --mapping with that actual engine's generated Windows mapping."
+    DJAY6_MAPPING="${DJAY6_MAPPING:-$(dirname "$MAPPING")/S4 MK3 Bridge Windows djay 6.djayMidiMapping}"
+    [[ -f "$DJAY6_MAPPING" ]] || fail "Pass --djay6-mapping with the matching assignable Windows mapping."
 else
-    [[ -z "$ENGINE" && -z "$MAPPING" ]] || fail "--host-only must not include an engine or mapping."
+    [[ -z "$ENGINE" && -z "$MAPPING" && -z "$DJAY6_MAPPING" ]] || fail "--host-only must not include an engine or mapping."
 fi
 if [[ -n "$SCREEN_ACCESS" ]]; then
     [[ "$MODE" == "engine-integration" ]] || fail "Screen acceptance cannot be attached to a host-only handoff."
@@ -93,6 +97,7 @@ mkdir -p "$OUTPUT"
 if [[ "$MODE" == "engine-integration" ]]; then
     cp "$ENGINE" "$OUTPUT/Resources/s4mk3-hid-midi-bridge.exe"
     cp "$MAPPING" "$OUTPUT/Resources/S4 MK3 Bridge Windows.djayMidiMapping"
+    cp "$DJAY6_MAPPING" "$OUTPUT/Resources/S4 MK3 Bridge Windows djay 6.djayMidiMapping"
 fi
 if [[ -n "$SCREEN_ACCESS" ]]; then
     cp "$SCREEN_ACCESS" "$OUTPUT/Resources/screen-access.json"

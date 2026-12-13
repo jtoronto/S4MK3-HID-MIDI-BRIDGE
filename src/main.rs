@@ -72,8 +72,10 @@ fn validate_djay6(args: &Args) -> anyhow::Result<()> {
     );
     if args.prototype.enabled() {
         ensure!(
-            cfg!(target_os = "macos") && args.midi_backend == midi_transport::Backend::CoreMidi,
-            "--djay6 requires macOS CoreMIDI"
+            (cfg!(target_os = "macos") && args.midi_backend == midi_transport::Backend::CoreMidi)
+                || (args.prototype.djay6_assignable
+                    && args.midi_backend == midi_transport::Backend::Bloop),
+            "Djay 6 requires macOS CoreMIDI or --djay6-assignable with BLOOP"
         );
         ensure!(
             args.generate_mapping.is_some()
@@ -84,19 +86,20 @@ fn validate_djay6(args: &Args) -> anyhow::Result<()> {
     }
     ensure!(
         !args.prototype.djay6_assignable
+            || args.midi_backend == midi_transport::Backend::Bloop
             || args.generate_mapping.is_some()
             || args.screens.generate_screen_previews.is_some()
             || args.screens.enabled
             || args.screens.control_stdin
             || args.screens.ni_decks,
-        "--djay6-assignable requires screens in live mode"
+        "--djay6-assignable requires screens in live CoreMIDI mode"
     );
     Ok(())
 }
 
 fn export_mapping(args: &Args, path: &std::path::Path) -> anyhow::Result<()> {
     if args.prototype.djay6_assignable {
-        full::mapping::write_djay6_assignable(path, args.jog_config.as_deref())?;
+        full::mapping::write_djay6_assignable(path, args.jog_config.as_deref(), args.midi_backend)?;
     } else if args.prototype.djay6 {
         full::mapping::write_djay6(path, args.jog_config.as_deref())?;
     } else {
@@ -938,6 +941,70 @@ mod tests {
         ] {
             assert!(Args::try_parse_from(invalid).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn bloop_allows_only_assignable_djay6_and_does_not_prime_loops_by_default() -> anyhow::Result<()>
+    {
+        for (backend, flag, valid) in [
+            ("bloop", "--djay6-assignable", true),
+            ("loopbe", "--djay6-assignable", false),
+            ("bloop", "--djay6", false),
+        ] {
+            let args = Args::try_parse_from([
+                "bridge",
+                "--midi-backend",
+                backend,
+                "--midi",
+                "full",
+                "--screens",
+                flag,
+                "--djay6-osc-port",
+                "19100",
+            ])?;
+            assert_eq!(validate_djay6(&args).is_ok(), valid);
+            assert!(!args.prototype.djay6_osc_loop_refresh);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn screenless_assignable_is_limited_to_full_bloop() -> anyhow::Result<()> {
+        for (backend, profile, valid) in [
+            ("bloop", "full", true),
+            ("core-midi", "full", false),
+            ("loopbe", "full", false),
+            ("bloop", "minimal", false),
+        ] {
+            let args = Args::try_parse_from([
+                "bridge",
+                "--midi-backend",
+                backend,
+                "--midi",
+                profile,
+                "--managed-stdin",
+                "--until-stopped",
+                "--djay6-assignable",
+                "--djay6-fx-config",
+                "fx.json",
+            ])?;
+            assert!(!args.screens.enabled && !args.screens.control_stdin && !args.screens.ni_decks);
+            assert_eq!(validate_djay6(&args).is_ok(), valid);
+            assert_eq!(ni_runtime::settings(&args, false)?, None);
+        }
+        let ni = Args::try_parse_from([
+            "bridge",
+            "--midi-backend",
+            "bloop",
+            "--midi",
+            "full",
+            "--ni-decks",
+            "--managed-stdin",
+            "--djay6-assignable",
+        ])?;
+        validate_djay6(&ni)?;
+        assert_eq!(ni_runtime::settings(&ni, false).is_ok(), cfg!(windows));
         Ok(())
     }
 

@@ -29,6 +29,7 @@ internal sealed class SettingsWindow : Window
         };
         Closing += (_, e) => { if (!quitting) { e.Cancel = true; Hide(); } };
         Opened += (_, _) => { FitInitialWorkingArea(); View.RefreshState(); };
+        Activated += (_, _) => View.RefreshMappingStatus(force: true);
     }
     private void FitInitialWorkingArea()
     {

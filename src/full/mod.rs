@@ -180,7 +180,19 @@ use crate::args::FxRetarget;
 #[derive(Default)]
 struct FxSync {
     startup_pending: [bool; 2],
+    awaiting_profile: bool,
     retarget: FxRetarget,
+}
+
+impl FxSync {
+    fn new(backend: crate::midi_transport::Backend, profile: Option<&Djay6Profile>) -> Self {
+        let assignable = profile.is_some_and(|profile| profile.assignable);
+        Self {
+            startup_pending: [assignable; 2],
+            awaiting_profile: assignable && backend == crate::midi_transport::Backend::Bloop,
+            retarget: profile.map_or(FxRetarget::Pickup, |profile| profile.fx_retarget),
+        }
+    }
 }
 
 struct Translator {
@@ -333,11 +345,11 @@ impl FullBridge {
         djay6: Option<&Djay6Profile>,
     ) -> anyhow::Result<Self> {
         jog_config.validate()?;
-        let port = match djay6 {
+        let port = backend.port_name().unwrap_or(match djay6 {
             Some(profile) if profile.assignable => crate::midi::DJAY6_ASSIGNABLE_PORT_NAME,
             Some(_) => crate::midi::DJAY6_PORT_NAME,
             None => mapping::PORT_NAME,
-        };
+        });
         let osc = djay6.and_then(|profile| profile.osc_port).and_then(|port| {
             match feedback::osc::Listener::bind(port.get()) {
                 Ok(listener) => Some(listener),
@@ -350,10 +362,18 @@ impl FullBridge {
         // Djay can return initial state as soon as the source appears.
         let feedback_input = match feedback_input {
             Some(input) => input,
-            None => feedback::FeedbackInput::with_backend(port, backend, capture.clone())?,
+            None => feedback::FeedbackInput::with_backend(
+                port,
+                backend,
+                djay6.is_some_and(|profile| profile.assignable),
+                capture.clone(),
+            )?,
         };
         let connection = crate::midi_transport::output(backend, port, capture)?;
         info!(port, "MIDI_FULL_READY");
+        if djay6.is_none() {
+            info!("END_WARNING_UNAVAILABLE: no verified Djay remaining-time/end-warning output");
+        }
         let loop_refresh = (osc.is_some()
             && djay6.is_some_and(|profile| profile.refresh_loop_size))
         .then(loop_refresh::Refresh::default);
@@ -371,13 +391,11 @@ impl FullBridge {
                 )?,
                 vinyl: [jog_config.vinyl_enabled_at_startup; 2],
                 core_midi_addresses: backend == crate::midi_transport::Backend::CoreMidi,
-                fx_sync: FxSync {
-                    startup_pending: [djay6.is_some_and(|profile| profile.assignable); 2],
-                    retarget: djay6.map_or(FxRetarget::Pickup, |profile| profile.fx_retarget),
-                },
+                fx_sync: FxSync::new(backend, djay6),
                 djay6_mixer: djay6
                     .map(|profile| {
                         djay6::Mixer::with_config(profile.assignable, profile.fx_config.as_deref())
+                            .map(|mixer| mixer.with_menus(screens.allows_menus(backend)))
                     })
                     .transpose()?,
                 ..Translator::default()
@@ -425,7 +443,7 @@ impl FullBridge {
             .motorized_bend(None, playback, &mut self.messages)?;
         self.translator.log_motor_gate_changes(&self.feedback);
         if let Some(refresh) = &mut self.loop_refresh
-            && let Some(message) = refresh.step(now, &self.feedback, &osc)
+            && let Some(message) = refresh.step(now, &self.feedback, &osc, &self.translator.fx_sync)
         {
             self.messages.push(message);
         }
@@ -468,7 +486,7 @@ impl FullBridge {
             )
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn ni_decks_active(&self) -> anyhow::Result<bool> {
         self.screens
             .control()
@@ -514,6 +532,13 @@ impl FullBridge {
             refresh.cancel();
         }
         self.messages.clear();
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.screens.ni_decks && self.translator.djay6_mixer.is_some() {
+            let active = self.ni_decks_active();
+            self.translator
+                .set_menu_availability(matches!(active, Ok(true)));
+            active?;
+        }
         self.translator.report(
             &self.controls,
             report,
@@ -677,7 +702,9 @@ impl Translator {
                     let intensity = colors.palette_active_intensity;
                     let flash = output::track_end_ring_color(colors, feedback, deck, self.jog_now)
                         .or_else(|| {
+                            // Loop flash is verified only for the native Mac profile.
                             (cfg!(target_os = "macos")
+                                && self.core_midi_addresses
                                 && output::loop_ring_active(colors, feedback, deck))
                             .then_some(colors.loop_color)
                         });
@@ -1042,7 +1069,7 @@ impl Translator {
         output: &mut Vec<[u8; 3]>,
     ) -> [[bool; 6]; 4] {
         let mut synced = [[false; 6]; 4];
-        if !self.front_panel_ready {
+        if !self.front_panel_ready || self.fx_sync.awaiting_profile {
             return synced;
         }
         for side in 0..2 {
@@ -1081,8 +1108,9 @@ impl Translator {
         feedback: Option<&feedback::FeedbackState>,
         output: &mut Vec<[u8; 3]>,
     ) {
-        let Some(feedback) = feedback.filter(|_| self.fx_sync.retarget == FxRetarget::Takeover)
-        else {
+        let Some(feedback) = feedback.filter(|_| {
+            !self.fx_sync.awaiting_profile && self.fx_sync.retarget == FxRetarget::Takeover
+        }) else {
             return;
         };
         let new_press = |side, action| {
@@ -1198,7 +1226,10 @@ impl Translator {
             if self.settings.favorites {
                 if let Some(index) = feedback.and_then(|f| f.favorites[channel][slot].step(steps)) {
                     self.fx_pickup[channel][slot] = FxPickup::default();
-                    pulse(favorites::address(channel, slot, index), output);
+                    pulse(
+                        favorites::command(channel, slot, index, self.core_midi_addresses),
+                        output,
+                    );
                 }
                 continue;
             }
@@ -1376,11 +1407,7 @@ impl Translator {
             {
                 self.residuals[side] = 0.0;
             }
-            if !self
-                .djay6_mixer
-                .as_ref()
-                .is_some_and(djay6::Mixer::assignable)
-            {
+            if !self.settings_chords_enabled() {
                 for (name, deck) in settings::BUTTONS[side] {
                     if pressed(controls, name) {
                         self.select_deck(side, deck, output);
@@ -1994,6 +2021,11 @@ impl Translator {
             } else {
                 self.jump_sizes[deck] = selected;
             }
+        }
+        // BLOOP playback alone can come from djay 5. Gate automatic FX and
+        // experimental loop writes until both kinds of feedback have arrived.
+        if feedback.assignable_fx_received && feedback.playback_received {
+            self.fx_sync.awaiting_profile = false;
         }
         if !self.front_panel_ready && feedback.playback_received {
             self.front_panel_ready = true;

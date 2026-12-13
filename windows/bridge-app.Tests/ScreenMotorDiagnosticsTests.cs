@@ -12,6 +12,7 @@ internal static class ScreenMotorDiagnosticsTests
         {
             using var fixture = new Fixture();
             var store = new PreferenceStore(fixture.Resources, fixture.Root);
+            store.Editor.Run.Djay6Assignable = false;
             store.Editor.Run.RawReports = true;
             store.Editor.Run.LogLevel = "debug";
             store.Editor.Screen.Enabled = false;

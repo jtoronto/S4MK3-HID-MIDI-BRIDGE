@@ -58,9 +58,29 @@ pub fn write_djay6(path: &Path, config_path: Option<&Path>) -> Result<()> {
     )
 }
 
-pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result<()> {
+pub fn write_djay6_assignable(
+    path: &Path,
+    config_path: Option<&Path>,
+    backend: crate::midi_transport::Backend,
+) -> Result<()> {
+    write_mapping(
+        path,
+        &generate_assignable(&jog::Config::load(config_path)?, backend)?,
+    )
+}
+
+pub(super) fn generate_assignable(
+    jog: &jog::Config,
+    backend: crate::midi_transport::Backend,
+) -> Result<Value> {
     use super::catalog::{MIXER_ENABLE, MIXER_ENABLE_CC, MixerEffect};
-    let mut mapping = generate_profile(&jog::Config::load(config_path)?, true, true)?;
+    use crate::midi_transport::Backend;
+    ensure!(
+        backend != Backend::Loopbe,
+        "Assignable FX requires CoreMIDI or BLOOP"
+    );
+    let core_midi = backend == Backend::CoreMidi;
+    let mut mapping = generate_profile(jog, core_midi, true)?;
     let root = mapping
         .as_dictionary_mut()
         .context("mapping root missing")?;
@@ -138,24 +158,32 @@ pub fn write_djay6_assignable(path: &Path, config_path: Option<&Path>) -> Result
         )?;
     }
     push_resonance_input(controls, &mut addresses)?;
-    push_favorites(controls, &mut addresses)?;
+    push_favorites(controls, &mut addresses, core_midi)?;
     push_resonance_output(root)?;
-    write_mapping(path, &mapping)
+    if let Some(port) = backend.port_name() {
+        windows::route(root, port)?;
+    }
+    Ok(mapping)
 }
 
-fn push_favorites(controls: &mut Vec<Value>, addresses: &mut BTreeSet<(u8, u8, u8)>) -> Result<()> {
+fn push_favorites(
+    controls: &mut Vec<Value>,
+    addresses: &mut BTreeSet<(u8, u8, u8)>,
+    core_midi: bool,
+) -> Result<()> {
     use super::favorites;
     for deck in 0..4 {
         for slot in 0..3 {
             let key = format!("turntable{}.fx{}SelectFavorite", deck + 1, slot + 1);
             for index in 0..favorites::COUNT {
                 let address = favorites::address(deck, slot, index);
+                let command = favorites::command(deck, slot, index, core_midi);
                 push_control(
                     controls,
                     addresses,
-                    super::catalog::note("favorite_fx", address.number, "", None),
+                    super::catalog::note("favorite_fx", command.number, "", None),
                     &key,
-                    address.channel,
+                    command.channel,
                 )?;
                 let entry = controls
                     .last_mut()
@@ -612,8 +640,9 @@ fn push_stem_fx(
             let fx = slot + 1;
             for (route, (action, state)) in stem_fx::VARIANTS.into_iter().enumerate() {
                 let route = u8::try_from(route)?;
+                let feedback = stem_fx::address(deck, slot, route);
                 let address = if core_midi {
-                    stem_fx::address(deck, slot, route)
+                    feedback
                 } else {
                     stem_fx::windows_address(deck, slot, route)
                 };
@@ -629,12 +658,8 @@ fn push_stem_fx(
                     output_addresses,
                     OutputSpec {
                         key_path: &format!("turntable{turntable}.fx{fx}.routing.{state}"),
-                        channel: if core_midi { address.channel } else { deck },
-                        data: if core_midi {
-                            address.number
-                        } else {
-                            stem_fx::WINDOWS_FIRST_FEEDBACK + slot * 5 + route
-                        },
+                        channel: feedback.channel,
+                        data: feedback.number,
                         message_type: 3,
                         meter: false,
                     },
@@ -649,16 +674,8 @@ fn push_stem_fx(
                     key_path: &format!(
                         "turntable{turntable}.view.state.hasUnmixerToolTrackMode{suffix}"
                     ),
-                    channel: if core_midi {
-                        stem_fx::FIRST_CHANNEL + deck
-                    } else {
-                        deck
-                    },
-                    data: if core_midi {
-                        stem_fx::FIRST_LAYOUT + u8::try_from(index)?
-                    } else {
-                        stem_fx::WINDOWS_FIRST_FEEDBACK + 15 + u8::try_from(index)?
-                    },
+                    channel: stem_fx::FIRST_CHANNEL + deck,
+                    data: stem_fx::FIRST_LAYOUT + u8::try_from(index)?,
                     message_type: 3,
                     meter: false,
                 },
@@ -1034,7 +1051,7 @@ mod tests {
     #[test]
     fn favorite_bindings_serialize_explicit_zero_for_every_first_favorite() -> Result<()> {
         let mut controls = Vec::new();
-        push_favorites(&mut controls, &mut BTreeSet::new())?;
+        push_favorites(&mut controls, &mut BTreeSet::new(), true)?;
         let mut bytes = Vec::new();
         Value::Array(controls).to_writer_xml(&mut bytes)?;
         let parsed: Value = plist::from_reader(Cursor::new(bytes))?;

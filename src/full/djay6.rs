@@ -303,6 +303,80 @@ mod tests {
     }
 
     #[test]
+    fn screenless_bloop_keeps_deck_and_encoder_controls_out_of_menus() -> anyhow::Result<()> {
+        use crate::{full::screens::Output, midi_transport::Backend};
+        use Control::{Button, Encoder};
+        let screens = Output::new(false);
+        assert!(screens.allows_menus(Backend::CoreMidi));
+        assert!(Output::new(true).allows_menus(Backend::Bloop));
+        for (side, shift, turn, press) in [
+            (
+                0,
+                "left_shift",
+                "left_move_encoder",
+                "left_loop_encoder_press",
+            ),
+            (
+                1,
+                "right_shift",
+                "right_move_encoder",
+                "right_loop_encoder_press",
+            ),
+        ] {
+            let mut state = Translator {
+                core_midi_addresses: false,
+                djay6_mixer: Some(
+                    Mixer::new(true).with_menus(screens.allows_menus(Backend::Bloop)),
+                ),
+                ..Translator::default()
+            };
+            let buttons = super::super::settings::BUTTONS[side];
+            for (name, deck) in buttons {
+                let channel = deck.channel();
+                assert_eq!(
+                    run(&mut state, &[Button(name, true)])?,
+                    [[0x95, channel, 127], [0x85, channel, 0]]
+                );
+                assert_eq!(state.decks[side], deck);
+            }
+            assert!(state.settings.side().is_none());
+            for (name, _) in buttons {
+                assert!(run(&mut state, &[Button(name, false)])?.is_empty());
+            }
+            for (name, _) in FX_BUTTONS {
+                assert!(run(&mut state, &[Button(shift, true), Button(name, true)])?.is_empty());
+                assert!(run(&mut state, &[Button(shift, false), Button(name, false)])?.is_empty());
+                assert!(
+                    state
+                        .djay6_mixer
+                        .as_ref()
+                        .and_then(|m| m.menu_page(side))
+                        .is_none()
+                );
+            }
+            let channel = buttons[1].1.channel();
+            assert_eq!(
+                run(&mut state, &[Encoder(turn, 1)])?,
+                [[0xb0 | channel, 2, 65]]
+            );
+            assert_eq!(
+                run(&mut state, &[Button(press, true)])?,
+                [[0x90 | channel, 6, 127]]
+            );
+            assert_eq!(
+                run(&mut state, &[Button(press, false)])?,
+                [[0x80 | channel, 6, 0]]
+            );
+            assert!(run(&mut state, &[Button("mixer_fx_1", true)])?.is_empty());
+            assert_eq!(
+                run(&mut state, &[Button("mixer_fx_1", false)])?,
+                [[0x94, 75, 127], [0x84, 75, 0]]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn assignment_knobs_are_local_and_confirmation_changes_next_press() -> anyhow::Result<()> {
         use Control::{Button, Encoder};
         let mut state = Translator {
@@ -598,6 +672,7 @@ mod tests {
 
 #[derive(Default)]
 pub(super) struct Mixer {
+    menus_enabled: bool,
     pending: [Recall; 2],
     armed: [bool; 4],
     assignments: Option<Assignments>,
@@ -896,8 +971,13 @@ pub(super) fn write_config_atomically(path: &Path, bytes: &[u8]) -> anyhow::Resu
 }
 
 impl Mixer {
-    pub(super) const fn assignable(&self) -> bool {
-        self.assignments.is_some()
+    pub(super) const fn menus_enabled(&self) -> bool {
+        self.menus_enabled && self.assignments.is_some()
+    }
+
+    pub(super) const fn with_menus(mut self, enabled: bool) -> Self {
+        self.menus_enabled = enabled;
+        self
     }
     pub(super) fn drain_config(&mut self) {
         let Some(state) = &mut self.assignments else {
@@ -923,6 +1003,7 @@ impl Mixer {
 
     pub(super) fn new(assignable: bool) -> Self {
         Self {
+            menus_enabled: true,
             assignments: assignable.then_some(Assignments {
                 chosen: [1, 2, 3, 0, 0],
                 selected_slots: [None; 4],
@@ -986,6 +1067,19 @@ impl Mixer {
 }
 
 impl Translator {
+    pub(super) fn set_menu_availability(&mut self, active: bool) {
+        let Some(mixer) = self.djay6_mixer.as_mut() else {
+            return;
+        };
+        if mixer.menus_enabled && !active {
+            self.settings.reset_gestures();
+            if let Some(assignments) = &mut mixer.assignments {
+                assignments.menu = None;
+            }
+        }
+        mixer.menus_enabled = active;
+    }
+
     pub(super) fn use_fx_menu(
         &mut self,
         controls: &[Control],
@@ -1134,7 +1228,7 @@ impl Translator {
                 let mut addresses = Vec::new();
                 if state.menu.is_none() {
                     if let Some(side) = self.shifted.iter().position(|&value| value) {
-                        if self.settings.side().is_none() {
+                        if mixer.menus_enabled && self.settings.side().is_none() {
                             state.recalls.fill(None);
                             state.menu = Some(Menu {
                                 side,

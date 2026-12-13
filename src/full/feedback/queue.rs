@@ -22,10 +22,11 @@ pub(super) struct Ingress {
     sender: Sender<Message>,
     overflow: Arc<AtomicBool>,
     backend: Backend,
+    assignable: bool,
 }
 
 impl Queue {
-    pub(super) fn new(backend: Backend) -> (Self, Ingress) {
+    pub(super) fn new(backend: Backend, assignable: bool) -> (Self, Ingress) {
         let (sender, receiver) = crossbeam_channel::bounded(CAPACITY);
         let overflow = Arc::new(AtomicBool::new(false));
         (
@@ -37,6 +38,7 @@ impl Queue {
                 sender,
                 overflow,
                 backend,
+                assignable,
             },
         )
     }
@@ -64,7 +66,9 @@ impl Queue {
 impl Ingress {
     pub(super) fn feed(&self, decoder: &mut Decoder, bytes: &[u8]) {
         decoder.feed(bytes, |message| {
-            let Some(message) = midi_layout::normalize(self.backend, message) else {
+            let Some(message) =
+                midi_layout::normalize_profile(self.backend, self.assignable, message)
+            else {
                 return;
             };
             tracing::debug!(?message, "MIDI_FEEDBACK");
@@ -80,6 +84,9 @@ impl Ingress {
 }
 
 #[cfg(test)]
+mod assignable;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -93,7 +100,7 @@ mod tests {
     }
 
     fn command_echoes_and_split_feedback(backend: Backend) -> anyhow::Result<()> {
-        let (queue, ingress) = Queue::new(backend);
+        let (queue, ingress) = Queue::new(backend, false);
         let mut decoder = Decoder::default();
         let mut state = FeedbackState::default();
         ingress.feed(&mut decoder, &[0x90, 0, 127, 0xb0, 32, 127, 0xb8, 32, 100]);
@@ -124,7 +131,7 @@ mod tests {
     }
 
     fn queue_capacity_and_overflow(backend: Backend) -> anyhow::Result<()> {
-        let (queue, ingress) = Queue::new(backend);
+        let (queue, ingress) = Queue::new(backend, false);
         let mut decoder = Decoder::default();
         let mut state = FeedbackState::default();
         for _ in 0..4096 {
@@ -143,7 +150,7 @@ mod tests {
     #[test]
     fn startup_echo_burst_does_not_displace_real_feedback() -> anyhow::Result<()> {
         for backend in [Backend::Loopbe, Backend::Bloop] {
-            let (queue, ingress) = Queue::new(backend);
+            let (queue, ingress) = Queue::new(backend, false);
             let mut decoder = Decoder::default();
             let mut state = FeedbackState::default();
             for _ in 0..CAPACITY {

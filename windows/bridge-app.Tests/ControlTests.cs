@@ -47,6 +47,37 @@ internal static class ControlTests
     }
     public static void Register(List<(string, Func<Task>)> tests)
     {
+        Check.Add(tests, "profile picker and warning colors survive NI / Direct HID tab rebuilds", () =>
+        {
+            using var f = new Fixture();
+            var host = RealHost(f);
+            using var diagnostics = host.Diagnostics;
+            var view = new SettingsView(host);
+            try
+            {
+                var profile = FindCombo(view.BuiltTabs[0], "Djay profile");
+                Check.Equal("djay 6", profile.SelectedItem);
+                profile.SelectedItem = "djay 5";
+                Check.True(!host.Store.Editor.Run.Djay6Assignable);
+                profile.SelectedItem = "djay 6";
+                Check.True(host.Store.Editor.Run.Djay6Assignable);
+                var refresh = FindCheck(view.BuiltTabs[0], "Refresh loop lengths at startup (Experimental)");
+                Check.True(!refresh.IsEnabled && refresh.IsChecked == false);
+                FindCheck(view.BuiltTabs[0], "Receive inactive loop length via OSC").IsChecked = true;
+                Check.True(refresh.IsEnabled);
+                FindCombo(view.BuiltTabs[3], "First color").SelectedItem = "red";
+                FindCombo(view.BuiltTabs[0], "Bridge mode").SelectedItem = "NI Bridge";
+                Check.Equal(BridgeMode.NiBridge, host.SelectedMode);
+                Check.Equal("djay 6", FindCombo(view.BuiltTabs[0], "Djay profile").SelectedItem);
+                Check.Equal("red", FindCombo(view.BuiltTabs[3], "First color").SelectedItem);
+                Check.True(!view.BuiltTabs[3].GetLogicalDescendants().OfType<CheckBox>()
+                    .Any(b => Equals(b.Content, "Flash whole ring during loops")));
+                FindCombo(view.BuiltTabs[0], "Bridge mode").SelectedItem = "Direct HID";
+                Check.True(FindCheck(view.BuiltTabs[3], "Flash whole ring during loops").IsChecked == true);
+                Check.True(host.Store.Editor.Run.Djay6Assignable && host.Store.Editor.Run.OscEnabled);
+            }
+            finally { view.StopRefresh(); }
+        });
         Check.Add(tests, "header separates Stop from immediate application Quit", () =>
         {
             using var f = new Fixture();
@@ -139,6 +170,7 @@ internal static class ControlTests
             var host = RealHost(f);
             using var diagnostics = host.Diagnostics;
             host.Store.Editor.Run.Profile = "full";
+            host.Store.Editor.Run.Djay6Assignable = false; // Exercise legacy raw report launches.
             host.Store.Save();
             var view = new SettingsView(host);
             try

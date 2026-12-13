@@ -22,8 +22,7 @@ public sealed record LaunchSpec(string Executable, string[] Arguments,
             "--managed-stdin", "--until-stopped" };
         foreach (var config in new[] { "led", "jog" })
             args.AddRange([$"--{config}-config", Path.Combine(store.Root, $"{config}-config.json")]);
-        if (run.RawReports) args.Add("--raw");
-        return new(executable, [.. args], run);
+        return Finish(executable, store.Root, run, args);
     }
     public static LaunchSpec Runtime(string executable, PreferenceStore store, bool screens, string? midiCapturePath = null) =>
         Runtime(executable, store, screens, midiCapturePath,
@@ -73,6 +72,23 @@ public sealed record LaunchSpec(string Executable, string[] Arguments,
         }
         args.AddRange(run.LimitDuration ? ["--seconds",run.DurationSeconds.ToString(
             System.Globalization.CultureInfo.InvariantCulture)] : ["--until-stopped"]);
+        return Finish(executable, store.Root, run, args);
+    }
+    private static LaunchSpec Finish(string executable, string root, RunPreferences run, List<string> args)
+    {
+        if (run.Profile == "full" && run.Djay6Assignable)
+        {
+            // The worker rejects --raw with a live assignment file. Preserve the editor's
+            // diagnostic choice for legacy launches, but reflect the actual launch here.
+            run = run with { RawReports = false };
+            args.AddRange(["--djay6-assignable", "--djay6-fx-config", Path.Combine(root, "djay6-fx-config.json")]);
+            if (run.FxTakeover) args.AddRange(["--djay6-fx-retarget", "takeover"]);
+            if (run.OscEnabled)
+            {
+                args.AddRange(["--djay6-osc-port", run.OscPort.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+                if (run.OscLoopRefresh) args.Add("--djay6-osc-loop-refresh");
+            }
+        }
         if (run.RawReports) args.Add("--raw");
         return new(executable, [.. args], run);
     }

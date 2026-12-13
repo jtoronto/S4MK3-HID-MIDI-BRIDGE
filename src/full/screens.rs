@@ -9,14 +9,21 @@ mod key;
 pub struct Output {
     enabled: bool,
     managed: bool,
+    pub(super) ni_decks: bool,
     worker: Option<s4mk3_hid_midi_bridge::screens::Worker>,
 }
 
 impl Output {
+    pub(super) fn allows_menus(&self, backend: crate::midi_transport::Backend) -> bool {
+        // CoreMIDI also supports turning managed screens on after launch.
+        !self.ni_decks && (self.enabled || backend == crate::midi_transport::Backend::CoreMidi)
+    }
+
     pub const fn new(enabled: bool) -> Self {
         Self {
             enabled,
             managed: false,
+            ni_decks: false,
             worker: None,
         }
     }
@@ -25,6 +32,7 @@ impl Output {
         Ok(Self {
             enabled,
             managed: true,
+            ni_decks: false,
             worker: Some(s4mk3_hid_midi_bridge::screens::Worker::start_managed(
                 enabled,
             )?),
@@ -36,6 +44,7 @@ impl Output {
         Ok(Self {
             enabled: true,
             managed: true,
+            ni_decks: true,
             worker: Some(s4mk3_hid_midi_bridge::screens::Worker::start_ni_decks(
                 initial_tension,
             )?),

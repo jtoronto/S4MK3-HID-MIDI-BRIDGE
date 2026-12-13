@@ -293,6 +293,7 @@ fn assert_loss(gate_first_pair: bool) -> anyhow::Result<()> {
     control.queue_ni_decks(pending)?;
     assert!(resume.send(false).is_ok());
     assert_eq!(states.recv_timeout(WAIT)?, State::Failed);
+    assert!(control.ni_decks_active().is_err());
     assert_eq!(events.recv_timeout(WAIT)?, Event::Closed);
     let set = control
         .queue_ni_decks(PLAYING)

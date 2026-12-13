@@ -29,10 +29,27 @@ internal static class RealGeneratorTest
         var baseline = Path.Combine(root, "baseline.djayMidiMapping");
         await exporter.ExportAsync(baseline, store.Editor.Jog);
         Check.Equal(Hash(upstream), Hash(baseline));
+        var upstream6 = Path.Combine(Path.GetDirectoryName(upstream)!, DjayMapping.FileName(true));
+        var baseline6 = Path.Combine(root, "baseline6.djayMidiMapping");
+        await exporter.ExportAsync(baseline6, store.Editor.Jog, true);
+        Check.Equal(Hash(upstream6), Hash(baseline6));
+        Check.Reject(() => DjayMapping.Validate(baseline6, false));
+        Check.Reject(() => DjayMapping.Validate(baseline, true));
         store.Editor.Jog.ScratchSpeed = 4.1;
         store.Editor.Jog.PitchBendReaction = 42;
         var custom = Path.Combine(root, "unsaved-jog.djayMidiMapping");
         await exporter.ExportAsync(custom, store.Editor.Jog);
+        var custom6 = Path.Combine(root, "unsaved-jog6.djayMidiMapping");
+        store.Editor.Jog.ScratchDirection = "reversed";
+        await exporter.ExportAsync(custom6, store.Editor.Jog, true);
+        Check.True(Hash(custom6) != Hash(baseline6));
+        var installed = Path.Combine(root, "installed");
+        Directory.CreateDirectory(installed);
+        File.Copy(custom, Path.Combine(installed, "My custom mapping.djayMidiMapping"));
+        Check.Equal(MappingStatus.Compatible, DjayMappingInventory.Check(installed, upstream));
+        Check.Equal(MappingStatus.Incomplete, DjayMappingInventory.Check(installed, upstream6));
+        File.Copy(custom6, Path.Combine(installed, "Another name.djayMidiMapping"));
+        Check.Equal(MappingStatus.Compatible, DjayMappingInventory.Check(installed, upstream6));
         var doc = XDocument.Load(custom);
         foreach (var deck in Enumerable.Range(1, 4))
         {
@@ -46,6 +63,7 @@ internal static class RealGeneratorTest
         Check.Equal(2.7, store.Saved.Jog.ScratchSpeed);
         Check.Equal(17, store.Saved.Jog.PitchBendReaction);
         await Check.RejectAsync(() => exporter.ExportAsync(upstream, store.Editor.Jog));
+        await Check.RejectAsync(() => exporter.ExportAsync(upstream6, store.Editor.Jog, true));
         var receipt = new
         {
             utc = DateTimeOffset.UtcNow,
@@ -54,7 +72,10 @@ internal static class RealGeneratorTest
             upstream_mapping_sha256 = Hash(upstream),
             baseline_sha256 = Hash(baseline),
             custom_sha256 = Hash(custom),
-            actual_generator_runs = 2,
+            baseline6_sha256 = Hash(baseline6),
+            upstream6_mapping_sha256 = Hash(upstream6),
+            custom6_sha256 = Hash(custom6),
+            actual_generator_runs = 4,
             scratch_speed_all_four_decks = 4.1,
             bend_reaction_all_four_decks = 42,
             unsaved_editor_proven = true,
@@ -65,7 +86,7 @@ internal static class RealGeneratorTest
         File.WriteAllText(Path.Combine(root, "generator-proof.json"),
             JsonSerializer.Serialize(receipt, new JsonSerializerOptions { WriteIndented = true }));
         lock (output) File.WriteAllLines(Path.Combine(root, "generator-output.log"), output);
-        Console.WriteLine("PASS actual Rust offline generator: exact Windows baseline and unsaved Jog edits on all four decks; no hardware/MIDI access.");
+        Console.WriteLine("PASS actual Rust offline generator: both BLOOP baselines and unsaved Jog exports; no hardware/MIDI access.");
         return 0;
     }
     private static string? Value(XElement node, string key) =>

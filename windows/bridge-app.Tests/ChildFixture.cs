@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using System.Xml.Linq;
+using System.Diagnostics;
 
 namespace S4Bridge.Tests;
 
@@ -160,16 +161,33 @@ internal static class ChildFixture
             return 7;
         }
         var output = args[Array.IndexOf(args, "--generate-mapping") + 1];
+        if (args.Contains("--djay6-fx-config") || args.Contains("--ni-decks")) return 9;
+        var assignable = args.Contains("--djay6-assignable");
         var config = args[Array.IndexOf(args, "--jog-config") + 1];
         var jog = JsonNode.Parse(File.ReadAllText(config))!.AsObject();
         if (jog["scratch_reaction"]!.GetValue<int>() == 149) { Console.Error.WriteLine("GENERATOR_FAILURE"); return 7; }
         if (jog["scratch_speed"]!.GetValue<double>() == 13) return 0;
-        var doc = new XDocument(new XElement("plist", new XElement("dict",
-            new XElement("key", "endpointName"), new XElement("string",
-                jog["scratch_reaction"]!.GetValue<int>() == 148 ? "Foreign MIDI" : "S4 MK3 Bridge BLOOP"),
-            new XElement("key", "decoy"), new XElement("string", "S4 MK3 Bridge BLOOP"),
-            new XElement("key", "scratch"), new XElement("real", jog["scratch_speed"]!.GetValue<double>()))));
-        using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write);
-        doc.Save(stream); return 0;
+        // Use the real offline generator so this fixture cannot silently drift
+        // from its full command, feedback and indexed Favorites contract.
+        var binary = "s4mk3-hid-midi-bridge" + (OperatingSystem.IsWindows() ? ".exe" : "");
+        var packaged = Path.Combine(AppContext.BaseDirectory, "Resources", binary);
+        var engine = Environment.GetEnvironmentVariable("S4_TEST_GENERATOR") ??
+            (File.Exists(packaged) ? packaged : Path.GetFullPath(Path.Combine("target", "debug", binary)));
+        var start = new ProcessStartInfo(engine) { UseShellExecute = false };
+        start.ArgumentList.Add("--midi-backend");
+        start.ArgumentList.Add("bloop");
+        if (assignable) start.ArgumentList.Add("--djay6-assignable");
+        foreach (var arg in new[] { "--generate-mapping", output, "--jog-config", config })
+            start.ArgumentList.Add(arg);
+        using var generator = Process.Start(start) ?? throw new IOException("Missing offline mapping generator.");
+        if (!generator.WaitForExit(10000)) { generator.Kill(true); return 8; }
+        if (generator.ExitCode != 0) return generator.ExitCode;
+        if (jog["scratch_reaction"]!.GetValue<int>() == 148)
+        {
+            var doc = XDocument.Load(output);
+            doc.Descendants("key").Single(k => k.Value == "endpointName").ElementsAfterSelf().First().Value = "Foreign MIDI";
+            doc.Save(output);
+        }
+        return 0;
     }
 }

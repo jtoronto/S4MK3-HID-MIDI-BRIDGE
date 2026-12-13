@@ -61,7 +61,7 @@ impl Control {
     ///
     /// # Errors
     /// Returns a terminal worker failure instead of stale readiness.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(windows, target_os = "macos", test))]
     pub fn ni_decks_active(&self) -> anyhow::Result<bool> {
         let mailbox = lock(&self.shared)?;
         let decks = mailbox.decks.as_ref().context("NI deck mode not enabled")?;
@@ -321,6 +321,12 @@ fn run<T: Transport, O: Future<Output = Result<T, crate::screens::ni_service::Er
         }
         Ok(())
     })();
+    // Revoke menu availability before potentially slow failure cleanup.
+    if let Ok(mut mailbox) = lock(shared)
+        && let Some(decks) = &mut mailbox.decks
+    {
+        decks.active = false;
+    }
     // A lost control connection cannot acknowledge Pause; never send more
     // through that session. The Windows trial already cleans up its own errors.
     if result.as_ref().is_err_and(|error| {

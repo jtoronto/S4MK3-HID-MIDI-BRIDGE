@@ -124,8 +124,9 @@ impl Session {
         let feedback_input = feedback_before_controller(args.midi, args.midi_backend)
             .then(|| {
                 full::feedback::FeedbackInput::with_backend(
-                    full::mapping::PORT_NAME,
+                    crate::midi_transport::BLOOP_PORT,
                     args.midi_backend,
+                    args.prototype.djay6_assignable,
                     args.capture_handle.clone(),
                 )
             })

@@ -109,17 +109,19 @@ impl Settings {
 }
 
 impl Translator {
+    pub(super) fn settings_chords_enabled(&self) -> bool {
+        self.djay6_mixer
+            .as_ref()
+            .is_some_and(super::djay6::Mixer::menus_enabled)
+    }
+
     pub(super) fn settings_input(
         &mut self,
         controls: &[Control],
         feedback: Option<&FeedbackState>,
         output: &mut Vec<[u8; 3]>,
     ) -> Option<usize> {
-        if !self
-            .djay6_mixer
-            .as_ref()
-            .is_some_and(super::djay6::Mixer::assignable)
-        {
+        if !self.settings_chords_enabled() {
             return None;
         }
         let opened = self.settings_chords(controls, output);

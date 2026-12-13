@@ -8,6 +8,73 @@ fn feed(feedback: &mut FeedbackState, bytes: &[u8]) {
     });
 }
 
+#[test]
+fn ni_menus_require_acknowledgement_and_discard_edits_on_loss() -> anyhow::Result<()> {
+    use crate::{full::djay6::Mixer, midi_transport::Backend};
+    use Control::{Button, Encoder};
+    let pending = Output {
+        ni_decks: true,
+        managed: true,
+        ..Output::new(true)
+    };
+    let feedback = FeedbackState::default();
+    for backend in [Backend::Bloop, Backend::CoreMidi] {
+        let mut translator = Translator {
+            djay6_mixer: Some(Mixer::new(true).with_menus(pending.allows_menus(backend))),
+            ..Translator::default()
+        };
+        let mut output = Vec::new();
+        let fx = |down| [Button("left_shift", down), Button("mixer_fx_1", down)];
+        let chord = |down| {
+            [
+                Button("left_deck_switch_a", down),
+                Button("left_deck_switch_c", down),
+            ]
+        };
+        let confirm = [
+            Encoder("left_move_encoder", 1),
+            Button("left_loop_encoder_press", true),
+        ];
+        translator.translate(&chord(true), None, &mut output)?;
+        assert_eq!(translator.decks[0], Deck::C);
+        translator.translate(&chord(false), None, &mut output)?;
+        translator.translate(&fx(true), None, &mut output)?;
+        assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+        translator.set_menu_availability(true);
+        translator.translate(&fx(false), None, &mut output)?;
+        assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+
+        for (open, release) in [(fx(true), fx(false)), (chord(true), chord(false))] {
+            translator.translate(&open, None, &mut output)?;
+            translator.translate(&release, None, &mut output)?;
+            assert!(matches!(
+                pages(&translator, &feedback)[0],
+                Page::FxAssignment { .. } | Page::Settings(_)
+            ));
+            translator.translate(&[Encoder("left_move_encoder", 1)], None, &mut output)?;
+            translator.set_menu_availability(false);
+            assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+            output.clear();
+            translator.translate(&confirm, None, &mut output)?;
+            assert_eq!(output, [[0xb2, 2, 65], [0x92, 6, 127]]);
+            translator.translate(
+                &[Button("left_loop_encoder_press", false)],
+                None,
+                &mut output,
+            )?;
+            translator.set_menu_availability(true);
+            assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+        }
+        // The old assignment survives the interrupted edit.
+        output.clear();
+        for down in [true, false] {
+            translator.translate(&[Button("mixer_fx_1", down)], None, &mut output)?;
+        }
+        assert_eq!(output, [[0x94, 75, 127], [0x84, 75, 0]]);
+    }
+    Ok(())
+}
+
 fn deck_c_fx_three_routes(
     translator: &Translator,
     feedback: &FeedbackState,

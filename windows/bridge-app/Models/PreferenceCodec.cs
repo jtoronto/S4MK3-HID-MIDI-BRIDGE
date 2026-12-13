@@ -50,7 +50,8 @@ public static class PreferenceCodec
         // Run files historically require every field, unlike the partial Rust configs.
         if (run)
         {
-            root.TryAdd("mode", basis["mode"]?.DeepClone());
+            foreach (var key in new[] { "mode", "djay6Assignable", "fxTakeover", "oscEnabled", "oscPort", "oscLoopRefresh" })
+                root.TryAdd(key, basis[key]?.DeepClone());
             basis = root;
         }
         var options = run || typeof(T) == typeof(ScreenPreferences) ? Camel : Snake;
@@ -116,6 +117,7 @@ public static class PreferenceCodec
                 if (!Enum.IsDefined(run.Mode)) throw new InvalidDataException("Unsupported bridge mode.");
                 Choice(run.Profile, ["full", "minimal", "probe"], "profile");
                 Choice(run.LogLevel, ["warn", "info", "debug"], "logLevel");
+                Range(run.OscPort, 1, 65535, "oscPort");
                 Range(run.DurationSeconds, 1, 604800, "durationSeconds"); break;
             case TensionPreferences tension:
                 Range(tension.Tension, -100, 100, "tension"); break;
@@ -141,7 +143,7 @@ public static class PreferenceCodec
     private static void ValidateLed(LedPreferences led)
     {
         foreach (var (colors, count) in new[] { (led.DeckColors,4), (led.StemColors,4),
-                     (led.DjayPadColors,8), (led.FixedHotcueColors,8) })
+                     (led.DjayPadColors,8), (led.FixedHotcueColors,8), (led.TrackEndColors,3) })
         {
             if (colors is null || colors.Length != count)
                 throw new InvalidDataException($"Palette requires exactly {count} colors.");

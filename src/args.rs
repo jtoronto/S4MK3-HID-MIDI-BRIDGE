@@ -84,7 +84,7 @@ pub struct PrototypeArgs {
     /// Use the source-only Djay 6 Mixer FX prototype (macOS `CoreMIDI` only).
     #[arg(long, conflicts_with = "djay6_assignable")]
     pub djay6: bool,
-    /// Use the experimental assignable FX profile (macOS `CoreMIDI` only).
+    /// Use the experimental assignable FX profile (macOS `CoreMIDI` or Windows BLOOP).
     #[arg(long)]
     pub djay6_assignable: bool,
     /// Persist confirmed assignable FX choices in this JSON file.

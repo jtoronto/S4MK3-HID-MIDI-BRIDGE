@@ -26,6 +26,7 @@ internal static class Program
             NiTensionViewTests.Register(tests);
             NiTensionTests.Register(tests);
             PreferenceTests.Register(tests);
+            MappingInventoryTests.Register(tests);
             ProtocolTests.Register(tests);
             MidiCaptureTests.Register(tests);
             ScreenMotorDiagnosticsTests.Register(tests);

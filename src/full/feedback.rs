@@ -57,6 +57,8 @@ pub struct FeedbackState {
     instant_fx_order: [[Option<usize>; 4]; 4],
     /// A playback output arrived from the mapping during this bridge session.
     pub playback_received: bool,
+    /// Any assignable-only FX reply, including an inactive selection.
+    pub(super) assignable_fx_received: bool,
 }
 
 impl Default for FeedbackState {
@@ -83,6 +85,7 @@ impl Default for FeedbackState {
             mixer_matches: [[false; super::catalog::MixerEffect::ALL.len()]; 4],
             instant_fx_order: [[None; 4]; 4],
             playback_received: false,
+            assignable_fx_received: false,
         }
     }
 }
@@ -107,6 +110,7 @@ impl FeedbackState {
             return None;
         }
         if let Some(changed) = super::favorites::apply(&mut self.favorites, message) {
+            self.assignable_fx_received = true;
             return Some(changed);
         }
         let deck = usize::from(message.status & 0x0f);
@@ -121,10 +125,12 @@ impl FeedbackState {
         if message.status == 0xb0 | super::settings::CHANNEL
             && message.number == super::settings::OUTPUT
         {
+            self.assignable_fx_received = true;
             return Some(self.resonance.replace(message.value) != Some(message.value));
         }
         if deck < 4 {
             if message.number == super::catalog::MIXER_ENABLE_CC {
+                self.assignable_fx_received = true;
                 return Some(
                     self.mixer_enabled[deck].replace(message.value != 0)
                         != Some(message.value != 0),
@@ -134,6 +140,7 @@ impl FeedbackState {
                 .iter()
                 .position(|effect| effect.feedback_cc() == message.number)
             {
+                self.assignable_fx_received = true;
                 let active = message.value != 0;
                 return Some(
                     std::mem::replace(&mut self.mixer_matches[deck][index], active) != active,
@@ -339,6 +346,7 @@ impl FeedbackInput {
         Self::with_backend(
             port_name,
             crate::midi_transport::Backend::CoreMidi,
+            false,
             crate::midi_capture::Handle::default(),
         )
     }
@@ -346,9 +354,10 @@ impl FeedbackInput {
     pub fn with_backend(
         port_name: &str,
         backend: crate::midi_transport::Backend,
+        assignable: bool,
         capture: crate::midi_capture::Handle,
     ) -> anyhow::Result<Self> {
-        let (queue, ingress) = queue::Queue::new(backend);
+        let (queue, ingress) = queue::Queue::new(backend, assignable);
         let connection = crate::midi_transport::input(
             backend,
             port_name,

@@ -8,6 +8,11 @@ public sealed record RunPreferences
 {
     public BridgeMode Mode { get; set; }
     public string Profile { get; set; } = "full";
+    public bool Djay6Assignable { get; set; } = true;
+    public bool FxTakeover { get; set; }
+    public bool OscEnabled { get; set; }
+    public int OscPort { get; set; } = 19100;
+    public bool OscLoopRefresh { get; set; }
     public bool LimitDuration { get; set; }
     public int DurationSeconds { get; set; } = 3600;
     public bool RawReports { get; set; }
@@ -88,6 +93,8 @@ public sealed record LedPreferences
     public double? TempoCenterTolerance { get; set; }
     public bool LoopEnabled { get; set; }
     public string LoopColor { get; set; } = "";
+    public bool TrackEndEnabled { get; set; }
+    public string[] TrackEndColors { get; set; } = [];
     public int ChasePeriodMs { get; set; }
     public int MeterBrightness { get; set; }
     public double MeterGamma { get; set; }
@@ -101,6 +108,7 @@ public sealed record Preferences(RunPreferences Run, LedPreferences Led,
     {
         DeckColors = [.. Led.DeckColors],
         StemColors = [.. Led.StemColors],
+        TrackEndColors = [.. Led.TrackEndColors],
         DjayPadColors = [.. Led.DjayPadColors],
         FixedHotcueColors = [.. Led.FixedHotcueColors]
     }, Jog with { }, Tension with { }, Screen with { });

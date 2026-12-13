@@ -42,6 +42,7 @@ impl Refresh {
         now: Duration,
         feedback: &FeedbackState,
         osc: &Drain,
+        sync: &super::FxSync,
     ) -> Option<[u8; 3]> {
         let started = *self.started.get_or_insert(now);
         self.saw_osc |= osc.traffic;
@@ -114,7 +115,9 @@ impl Refresh {
             self.pending = Some(pending);
             return None;
         }
-        if now.saturating_sub(started) >= START_WINDOW || !self.saw_osc {
+        // Waiting for the correct BLOOP profile must not extend the startup
+        // window or consume a deck's attempt.
+        if sync.awaiting_profile || now.saturating_sub(started) >= START_WINDOW || !self.saw_osc {
             return None;
         }
         let deck = (0_u8..4).find(|&deck| {
@@ -171,6 +174,7 @@ mod tests {
 
     #[test]
     fn waits_for_osc_and_stable_reply_then_reverses_once_on_same_deck() {
+        let sync = super::super::FxSync::default();
         let mut refresh = Refresh::default();
         let mut feedback = FeedbackState::default();
         paused(&mut feedback, 2);
@@ -180,27 +184,31 @@ mod tests {
             traffic: true,
             ..Drain::default()
         };
-        assert_eq!(refresh.step(tick(0), &feedback, &quiet), None);
-        assert_eq!(refresh.step(tick(1), &feedback, &live), Some([0xb2, 1, 65]));
-        assert_eq!(refresh.step(tick(2), &feedback, &quiet), None);
+        assert_eq!(refresh.step(tick(0), &feedback, &quiet, &sync), None);
+        assert_eq!(
+            refresh.step(tick(1), &feedback, &live, &sync),
+            Some([0xb2, 1, 65])
+        );
+        assert_eq!(refresh.step(tick(2), &feedback, &quiet, &sync), None);
         feedback.info.set_selected_loop_size(2, Some("16"));
         let reply = Drain {
             loop_updates: [0, 0, 1, 0],
             ..live
         };
-        assert_eq!(refresh.step(tick(3), &feedback, &reply), None);
-        assert_eq!(refresh.step(tick(82), &feedback, &quiet), None);
+        assert_eq!(refresh.step(tick(3), &feedback, &reply, &sync), None);
+        assert_eq!(refresh.step(tick(82), &feedback, &quiet, &sync), None);
         assert_eq!(
-            refresh.step(tick(83), &feedback, &quiet),
+            refresh.step(tick(83), &feedback, &quiet, &sync),
             Some([0xb2, 1, 63])
         );
         feedback.info.set_selected_loop_size(2, Some("8"));
-        assert_eq!(refresh.step(tick(84), &feedback, &reply), None);
-        assert_eq!(refresh.step(tick(85), &feedback, &quiet), None);
+        assert_eq!(refresh.step(tick(84), &feedback, &reply, &sync), None);
+        assert_eq!(refresh.step(tick(85), &feedback, &quiet, &sync), None);
     }
 
     #[test]
     fn never_reverses_after_ambiguous_reply_timeout_or_playback() {
+        let sync = super::super::FxSync::default();
         for (updates, timeout, playing) in [(2, false, false), (0, true, false), (1, false, true)] {
             let mut refresh = Refresh::default();
             let mut feedback = FeedbackState::default();
@@ -210,7 +218,7 @@ mod tests {
                 ..Drain::default()
             };
             assert_eq!(
-                refresh.step(Duration::ZERO, &feedback, &live),
+                refresh.step(Duration::ZERO, &feedback, &live, &sync),
                 Some([0xb0, 1, 65])
             );
             if playing {
@@ -226,9 +234,9 @@ mod tests {
             } else {
                 Duration::from_millis(5)
             };
-            assert_eq!(refresh.step(now, &feedback, &reply), None);
+            assert_eq!(refresh.step(now, &feedback, &reply, &sync), None);
             assert_eq!(
-                refresh.step(now + QUIET, &feedback, &Drain::default()),
+                refresh.step(now + QUIET, &feedback, &Drain::default(), &sync),
                 None
             );
         }
@@ -252,7 +260,8 @@ mod tests {
                 &Drain {
                     traffic: true,
                     ..Drain::default()
-                }
+                },
+                &super::super::FxSync::default(),
             ),
             None
         );
