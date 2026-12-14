@@ -1,6 +1,6 @@
 //! Managed child protocol. Readiness follows actual handles and initialization.
 
-use std::io::Write as _;
+use std::io::{BufRead, Write as _};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
@@ -115,22 +115,59 @@ fn feedback_before_controller(profile: Option<MidiProfile>, backend: Backend) ->
     matches!(profile, Some(MidiProfile::Full)) && backend == Backend::Bloop
 }
 
+fn accept_publication(reader: &mut impl BufRead) -> anyhow::Result<bool> {
+    let mut line = String::new();
+    let count = reader.read_line(&mut line)?;
+    let line = line.trim_end_matches(['\r', '\n']);
+    if count == 0 || crate::screens_control::parse_stop(line).is_some() {
+        return Ok(false);
+    }
+    anyhow::ensure!(line == "S4_BLOOP_BEGIN 1", "expected BLOOP publication");
+    Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn only_matching_publication_releases_the_controller() -> anyhow::Result<()> {
+    let mut commands = &b"S4_BLOOP_BEGIN 1\r\nS4_BRIDGE_CONTROL 2 STOP\n"[..];
+    assert!(accept_publication(&mut commands)?);
+    assert_eq!(commands, b"S4_BRIDGE_CONTROL 2 STOP\n");
+    assert!(!accept_publication(&mut commands)?);
+    assert!(!accept_publication(&mut commands)?);
+    assert!(accept_publication(&mut &b"S4_SCREEN_DIAG_BEGIN 1\n"[..]).is_err());
+    Ok(())
+}
+
+fn open_feedback(args: &Args) -> anyhow::Result<full::feedback::FeedbackInput> {
+    if args.managed.prepare_bloop_input {
+        crate::midi_transport::watch_bloop(
+            "S4_BLOOP_PREPARED 1",
+            std::time::Duration::from_secs(5),
+        )?;
+    }
+    full::feedback::FeedbackInput::with_backend(
+        crate::midi_transport::BLOOP_PORT,
+        args.midi_backend,
+        args.prototype.djay6_assignable,
+        args.capture_handle.clone(),
+    )
+}
+
 impl Session {
-    pub fn new(args: &Args, ni_tension: Option<u8>) -> anyhow::Result<Self> {
+    pub fn new(args: &Args, ni_tension: Option<u8>) -> anyhow::Result<Option<Self>> {
         #[cfg(not(any(windows, target_os = "macos")))]
         let _unused = ni_tension;
         let full = matches!(args.midi, Some(MidiProfile::Full));
-        // Djay can send its initial state as soon as the host publishes BLOOP.
         let feedback_input = feedback_before_controller(args.midi, args.midi_backend)
-            .then(|| {
-                full::feedback::FeedbackInput::with_backend(
-                    crate::midi_transport::BLOOP_PORT,
-                    args.midi_backend,
-                    args.prototype.djay6_assignable,
-                    args.capture_handle.clone(),
-                )
-            })
+            .then(|| open_feedback(args))
             .transpose()?;
+        if args.managed.prepare_bloop_input {
+            writeln!(std::io::stdout(), "S4_BLOOP_ATTACHED 1")?;
+            std::io::stdout().flush()?;
+            if !accept_publication(&mut std::io::stdin().lock())? {
+                return Ok(None);
+            }
+        }
         let led_config = full
             .then(|| full::leds::LedConfig::load(args.led_config.as_deref()))
             .transpose()?;
@@ -207,13 +244,13 @@ impl Session {
                 status.emit()?;
             }
         }
-        Ok(Self {
+        Ok(Some(Self {
             stop,
             receiver,
             screens,
             led_config,
             feedback_input,
-        })
+        }))
     }
 
     pub fn milestone(&self, update: impl FnOnce(&mut Readiness)) -> anyhow::Result<()> {

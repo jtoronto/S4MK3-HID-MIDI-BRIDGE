@@ -124,6 +124,13 @@ fn export_mapping(args: &Args, path: &std::path::Path) -> anyhow::Result<()> {
 }
 
 fn run_cli(args: Args) -> anyhow::Result<()> {
+    if args.managed.prepare_bloop_input {
+        anyhow::ensure!(
+            args.midi_backend == midi_transport::Backend::Bloop
+                && matches!(args.midi, Some(MidiProfile::Full)),
+            "prepared input requires the full BLOOP profile"
+        );
+    }
     validate_djay6(&args)?;
     let ni_tension = ni_runtime::settings(
         &args,
@@ -247,9 +254,14 @@ fn run_owned(
     if let Some(capture) = &capture {
         args.capture_handle = capture.handle();
     }
-    let mut session = (!args.list)
-        .then(|| lifecycle::Session::new(&args, ni_tension))
-        .transpose()?;
+    let mut session = if args.list {
+        None
+    } else {
+        let Some(session) = lifecycle::Session::new(&args, ni_tension)? else {
+            return Ok(());
+        };
+        Some(session)
+    };
     let open = open_and_run;
     #[cfg(all(test, target_os = "macos"))]
     let open = if ni_process_tests::active() {

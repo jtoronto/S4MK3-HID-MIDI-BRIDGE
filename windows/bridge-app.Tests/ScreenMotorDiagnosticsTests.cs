@@ -25,7 +25,7 @@ internal static class ScreenMotorDiagnosticsTests
                 "--led-config", Path.Combine(store.Root, "led-config.json"),
                 "--jog-config", Path.Combine(store.Root, "jog-config.json"),
                 "--tension-config", Path.Combine(store.Root, "tension-config.json"),
-                "--until-stopped", "--raw"
+                "--until-stopped", "--prepare-bloop-input", "--raw"
             }));
             Check.Equal("debug", normal.StartInfo().Environment["RUST_LOG"]);
 
@@ -40,6 +40,7 @@ internal static class ScreenMotorDiagnosticsTests
             Check.Equal(BridgeMode.DirectHid, diagnostic.Run.Mode);
             Check.True(!diagnostic.UsesNiBridge);
             Check.True(!diagnostic.Arguments.Contains("--raw"));
+            Check.True(!diagnostic.Arguments.Contains("--prepare-bloop-input"));
             Check.True(diagnostic.Arguments.Contains("--screens"));
             Check.True(diagnostic.Arguments.Contains("--screen-control-stdin"));
             Check.Equal("info", diagnostic.StartInfo().Environment["RUST_LOG"]);

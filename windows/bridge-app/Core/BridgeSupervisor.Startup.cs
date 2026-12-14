@@ -15,6 +15,7 @@ public sealed partial class BridgeSupervisor
             prepared = null;
             startupEndpointBarrier = null;
             preparationStop = spec.Arguments.Contains("--prepare-screen-motor-diagnostics")
+                || spec.Arguments.Contains("--prepare-bloop-input")
                 ? new CancellationTokenSource() : null;
             starting = Task.Run(() => StartOwned(spec, owner));
             return starting;
@@ -50,14 +51,14 @@ public sealed partial class BridgeSupervisor
                     deadline.CancelAfter(TimeSpan.FromSeconds(10));
                     var exited = child.WaitForExitAsync();
                     if (await Task.WhenAny(ready, exited).WaitAsync(deadline.Token).ConfigureAwait(false) == exited)
-                        throw new IOException("Bridge exited during diagnostic preparation.");
+                        throw new IOException("Bridge exited during endpoint preparation.");
                     await ready.WaitAsync(deadline.Token).ConfigureAwait(false);
                     Task creation;
                     lock (gate)
                     {
                         preparationStop.Token.ThrowIfCancellationRequested();
                         if (!Current(child, id) || child.HasExited)
-                            throw new IOException("Bridge exited during diagnostic preparation.");
+                            throw new IOException("Bridge exited during endpoint preparation.");
                         creation = lease.CreateAsync();
                     }
                     await creation.ConfigureAwait(false);
@@ -69,7 +70,9 @@ public sealed partial class BridgeSupervisor
                             throw new IOException("Bridge exited during endpoint creation.");
                         lease.RecordWorker(child.Id, child.StartTime.ToUniversalTime());
                     }
-                    await WriteInputAsync(child, id, "S4_SCREEN_DIAG_BEGIN 1", false,
+                    var begin = spec.Arguments.Contains("--prepare-bloop-input")
+                        ? "S4_BLOOP_BEGIN 1" : "S4_SCREEN_DIAG_BEGIN 1";
+                    await WriteInputAsync(child, id, begin, false,
                         preparationStop.Token).ConfigureAwait(false);
                 }
                 else

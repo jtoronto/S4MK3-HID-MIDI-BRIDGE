@@ -115,6 +115,13 @@ pub struct ManagedArgs {
     /// Host barrier: prepare capture before the MIDI endpoint is published.
     #[arg(long, hide = true, requires = "screen_motor_diagnostic_config")]
     pub prepare_screen_motor_diagnostics: bool,
+    #[arg(
+        long,
+        hide = true,
+        requires = "managed_stdin",
+        conflicts_with = "screen_motor_diagnostic_config"
+    )]
+    pub prepare_bloop_input: bool,
 }
 
 #[derive(Debug, clap::Args)]

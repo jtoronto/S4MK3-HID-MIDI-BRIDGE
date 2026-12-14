@@ -76,6 +76,9 @@ public sealed record LaunchSpec(string Executable, string[] Arguments,
     }
     private static LaunchSpec Finish(string executable, string root, RunPreferences run, List<string> args)
     {
+        // djay can send its initial state as soon as Windows publishes the port.
+        if (run.Profile == "full" && !args.Contains("--prepare-screen-motor-diagnostics"))
+            args.Add("--prepare-bloop-input");
         if (run.Profile == "full" && run.Djay6Assignable)
         {
             // The worker rejects --raw with a live assignment file. Preserve the editor's

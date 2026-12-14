@@ -9,6 +9,68 @@ internal static class ProcessTests
 {
     public static void RegisterScreenMotor(List<(string, Func<Task>)> tests)
     {
+        tests.Add(("full Direct HID and NI Bridge prepare the BLOOP receiver before publication", () =>
+        {
+            using var f = new Fixture();
+            var store = new PreferenceStore(f.Resources, f.Root);
+            var direct = LaunchSpec.Runtime("test", store, false, null, null);
+            var ni = LaunchSpec.Experimental("test", store, false, null, null);
+            foreach (var spec in new[] { direct, ni })
+            {
+                Check.Equal("full", spec.Run.Profile);
+                Check.True(spec.Arguments.Contains("--prepare-bloop-input"));
+            }
+            return Task.CompletedTask;
+        }));
+        tests.Add(("prepared MIDI starts before publication and waits for ownership", async () =>
+        {
+            using var f = new Fixture();
+            var owner = new TestEndpointOwner(f.PathFor("receipt"));
+            owner.Lease.CreateBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var supervisor = new BridgeSupervisor();
+            var attached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            supervisor.Output += (_, line) =>
+            {
+                if (line == "S4_BLOOP_ATTACHED 1") attached.TrySetResult();
+            };
+            var (exe, args) = Fixture.Child("prepared-midi", "full", owner.Lease.ReceiptPath, "--prepare-bloop-input");
+            var starting = supervisor.StartAsync(new(exe, args, new() { Profile = "full" }), owner);
+            try
+            {
+                await owner.Lease.CreateEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.True(supervisor.HasChild && !attached.Task.IsCompleted);
+                owner.Lease.CreateBarrier.TrySetResult();
+                await starting.WaitAsync(TimeSpan.FromSeconds(10));
+                await attached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.True(owner.Lease.WorkerId is not null);
+            }
+            finally
+            {
+                owner.Lease.CreateBarrier.TrySetResult();
+                await supervisor.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            Check.True(!supervisor.HasOwnedResources && !File.Exists(owner.Lease.ReceiptPath));
+        }));
+        foreach (var failure in new[] { "wrong protocol", "publish", "record" })
+        {
+            tests.Add(($"prepared MIDI releases worker and lease after {failure} failure", async () =>
+            {
+                using var f = new Fixture();
+                var owner = new TestEndpointOwner(f.PathFor("receipt"));
+                owner.Lease.FailCreate = failure == "publish";
+                owner.Lease.FailRecordWorker = failure == "record";
+                var supervisor = new BridgeSupervisor();
+                var (exe, args) = failure == "wrong protocol"
+                    ? Fixture.Child("screen-diag", "full", owner.Lease.ReceiptPath, "--prepare-screen-motor-diagnostics")
+                    : Fixture.Child("prepared-midi", "full", owner.Lease.ReceiptPath);
+                var started = supervisor.StartAsync(new(exe, [.. args, "--prepare-bloop-input"],
+                    new() { Profile = "full" }), owner);
+                await Check.RejectAsync(() => started.WaitAsync(TimeSpan.FromSeconds(15)));
+                await supervisor.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.Equal(failure != "wrong protocol", owner.Lease.CreateEntered.Task.IsCompleted);
+                Check.True(!supervisor.HasOwnedResources && !File.Exists(owner.Lease.ReceiptPath));
+            }));
+        }
         tests.Add(("diagnostic begins only after prepared worker and endpoint publication", async () =>
         {
             using var f = new Fixture();
@@ -183,7 +245,8 @@ internal static class ProcessTests
             var spec = LaunchSpec.Runtime(exe, host.Store, false, null, null);
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             host.Supervisor.Changed += () => { if (host.Supervisor.State == "ready") ready.TrySetResult(); };
-            host.Supervisor.Start(spec with { Arguments = [.. args, .. spec.Arguments] });
+            await host.Supervisor.StartAsync(spec with { Arguments = [.. args, .. spec.Arguments] },
+                new TestEndpointOwner(f.PathFor("receipt")));
             try
             {
                 await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));

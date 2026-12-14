@@ -137,8 +137,10 @@ Set up and start the bridge:
 3. Choose **Install Djay mapping...**, save under a new filename and
    complete the import in djay. Select the matching configuration under
    **Traktor S4 MK3 Bridge (BLOOP)**. Both profiles use that same device.
-4. Check playback and headphone cue lights against Djay. **Bridge: ready**
-   confirms the connection, not that Djay has sent feedback. If initial
+4. Check PLAY, headphone CUE and FX lights against djay. If you restart
+   the bridge with djay open, both full controller modes listen for these
+   updates as soon as the MIDI port appears. **Bridge: ready**
+   confirms the connection, not that djay has sent feedback. If initial
    feedback is missing, save the diagnostics, then fully quit and reopen
    Djay while the bridge remains ready. Do not rely on switching mappings
    to refresh it.

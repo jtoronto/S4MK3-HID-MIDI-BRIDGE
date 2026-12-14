@@ -56,6 +56,36 @@ impl Backend {
     }
 }
 
+pub fn watch_bloop(prepared: &str, timeout: std::time::Duration) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    use std::time::{Duration, Instant};
+
+    Backend::Bloop.validate_runtime()?;
+    let input = MidiInput::new("S4 MK3 feedback watcher")?;
+    let present = || -> anyhow::Result<bool> {
+        let mut found = false;
+        for port in input.ports() {
+            if input.port_name(&port)? == BLOOP_PORT {
+                ensure!(!found, "ambiguous BLOOP input");
+                found = true;
+            }
+        }
+        Ok(found)
+    };
+    ensure!(
+        !present()?,
+        "BLOOP input already present before publication"
+    );
+    let start = Instant::now();
+    writeln!(std::io::stdout(), "{prepared}")?;
+    std::io::stdout().flush()?;
+    while !present()? {
+        ensure!(start.elapsed() < timeout, "no BLOOP input");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Ok(())
+}
+
 fn exact_port<T: MidiIO>(io: &T, direction: &str, name: &str) -> anyhow::Result<T::Port> {
     let ports = io.ports();
     let identities = ports

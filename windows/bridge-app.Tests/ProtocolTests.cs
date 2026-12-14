@@ -163,6 +163,7 @@ internal static class ProtocolTests
                 Check.True(!spec.Arguments.Contains("--screens"));
                 Check.True(!spec.Arguments.Contains("--screen-control-stdin"));
                 Check.Equal(profile == "full", spec.Arguments.Contains("--tension-config"));
+                Check.Equal(profile == "full", spec.Arguments.Contains("--prepare-bloop-input"));
                 Check.Equal(profile != "probe", spec.Arguments.Contains("--midi"));
             }
             store.Editor.Run.Profile = "full"; store.Save();
