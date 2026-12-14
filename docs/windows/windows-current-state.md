@@ -23,7 +23,11 @@ for provenance; those paths are not required to build or use the app.
 - `windows/bridge-app/` is a self-contained win-x64 .NET/Avalonia tray host.
   It stores preferences, generates mappings through the packaged engine,
   supervises the bridge process and its endpoint lease, and provides settings
-  and diagnostics. The endpoint is receipted before publication, retained while
+  and diagnostics. For Full Direct HID and NI Bridge, the host starts the
+  worker before publishing the endpoint. The worker opens feedback input
+  as soon as the port appears and waits for the host to record ownership
+  before starting the controller. See the [startup runbook](runbooks/midi-startup-probe.md).
+  The endpoint is receipted before publication, retained while
   the worker is live, and removed after actual exit and output drain. Failed
   cleanup blocks Start and can be retried with Stop. Recovery preserves
   unowned and saved conflicts rather than deleting by name.

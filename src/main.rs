@@ -58,6 +58,12 @@ struct ProbeCounts {
 }
 
 fn main() -> anyhow::Result<()> {
+    // The diagnostic build has no route to controller initialization, even
+    // if launched directly without its supervising Windows process.
+    #[cfg(any(s4_startup_probe, test))]
+    if cfg!(s4_startup_probe) {
+        return full::startup_probe::run();
+    }
     run_cli(Args::parse())
 }
 

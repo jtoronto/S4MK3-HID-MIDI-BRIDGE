@@ -182,6 +182,7 @@ record; they are not evidence of broader physical acceptance.
 
 ### windows/runbooks
 
+- [djay 6 MIDI startup probe](windows/runbooks/midi-startup-probe.md)
 - [windows loopmidi comparison runbook 20261107](windows/runbooks/windows-loopmidi-comparison-runbook-20261107.md)
 
 ### windows/validation
@@ -203,6 +204,7 @@ record; they are not evidence of broader physical acceptance.
 - [windows motor timing validation 20261109](windows/validation/windows-motor-timing-validation-20261109.md)
 - [windows ni decks validation 20261123](windows/validation/windows-ni-decks-validation-20261123.md)
 - [Windows djay 6 mapping and OSC shakedown](windows/validation/djay6-shakedown-2026-12-13.md)
+- [Windows djay 6 MIDI startup and Direct HID reconnect](windows/validation/midi-startup-2026-12-14.md)
 - [windows ni service cancellation validation 20261104](windows/validation/windows-ni-service-cancellation-validation-20261104.md)
 - [windows recovery validation 20261104](windows/validation/windows-recovery-validation-20261104.md)
 - [windows screen motor diagnostic validation 20261116](windows/validation/windows-screen-motor-diagnostic-validation-20261116.md)

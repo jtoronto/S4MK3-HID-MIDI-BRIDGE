@@ -18,6 +18,8 @@ pub mod replay;
 mod ring_position;
 pub mod screens;
 mod settings;
+#[cfg(any(s4_startup_probe, test))]
+pub mod startup_probe;
 mod stem_fx;
 mod tempo_pickup;
 
