@@ -1,6 +1,7 @@
 //! Reply-free NI platter commands on the acquired display instance.
 
 use super::{Connector, DeckOutput, Error, Pipe, Session, bounded, cancelled, protocol};
+use crate::screens::DeckRing;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -56,14 +57,26 @@ impl<C: Connector> Session<C> {
         Ok(())
     }
 
-    async fn ring(&mut self, side: u32, color: Option<u8>) -> Result<(), Error> {
-        let commands = color.map_or([(RING_MODE, 0), (RING_COLOR, 0)], |value| {
-            [(RING_COLOR, u32::from(value)), (RING_MODE, 1)]
-        });
+    async fn ring(&mut self, side: u32, ring: Option<DeckRing>) -> Result<(), Error> {
+        let commands = match ring {
+            None => [(RING_MODE, 0), (RING_COLOR, 0)],
+            Some(DeckRing::Steady(color)) => [(RING_COLOR, u32::from(color)), (RING_MODE, 1)],
+            Some(DeckRing::Flash(color)) => [(RING_COLOR, u32::from(color)), (RING_MODE, 2)],
+        };
         for command in commands {
             self.scalar_write(side, command).await?;
         }
         Ok(())
+    }
+
+    #[cfg(all(target_os = "macos", feature = "attended-ni-ring"))]
+    pub(super) async fn probe_left_ring(&mut self, ring: Option<DeckRing>) -> Result<(), Error> {
+        self.ring(0, ring).await
+    }
+
+    #[cfg(all(target_os = "macos", feature = "attended-ni-ring"))]
+    pub(super) async fn probe_left_ring_color(&mut self, color: u8) -> Result<(), Error> {
+        self.scalar_write(0, (RING_COLOR, u32::from(color))).await
     }
 
     pub(super) async fn quiesce_decks(&mut self) -> Result<(), Error> {
@@ -120,8 +133,15 @@ impl<C: Connector> Session<C> {
             if old.turntable != new.turntable {
                 self.mode(side, new.turntable).await?;
             }
-            if old.ring != new.ring {
-                self.ring(side, new.ring).await?;
+            match (old.ring, new.ring) {
+                (Some(DeckRing::Flash(before)), Some(DeckRing::Flash(after)))
+                    if before != after =>
+                {
+                    self.scalar_write(side, (RING_COLOR, u32::from(after)))
+                        .await?;
+                }
+                (before, after) if before != after => self.ring(side, after).await?,
+                _ => {}
             }
             if will_play && (!was_playing || old.turntable != new.turntable) {
                 let mut resources = self.resources.take().ok_or(Error::Disconnected)?;

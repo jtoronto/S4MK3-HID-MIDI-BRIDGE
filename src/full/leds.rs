@@ -94,15 +94,19 @@ pub struct LedConfig {
     pub fixed_hotcue_colors: [Color; 8],
     pub active_brightness: u8,
     pub inactive_brightness: u8,
-    pub inactive_display: InactiveDisplay,
+    #[serde(rename = "inactive_display")]
+    pub(super) _legacy_inactive_display: InactiveDisplay,
     pub palette_active_intensity: u8,
     pub palette_inactive_intensity: u8,
     pub stem_mute_bright: bool,
     pub mute_color: Color,
-    pub quantize_mixed: QuantizeMixed,
+    #[serde(rename = "quantize_mixed")]
+    pub(super) _legacy_quantize_mixed: QuantizeMixed,
     pub tempo_center_tolerance: Option<f32>,
     pub loop_enabled: bool,
     pub loop_color: Color,
+    pub track_end_enabled: bool,
+    pub track_end_colors: [Color; 3],
     pub chase_period_ms: u64,
     pub meter_brightness: u8,
     pub meter_gamma: f32,
@@ -140,15 +144,17 @@ impl Default for LedConfig {
             ],
             active_brightness: 127,
             inactive_brightness: 16,
-            inactive_display: InactiveDisplay::Dim,
+            _legacy_inactive_display: InactiveDisplay::Dark,
             palette_active_intensity: 2,
             palette_inactive_intensity: 0,
             stem_mute_bright: true,
             mute_color: Color::Red,
-            quantize_mixed: QuantizeMixed::Dim,
+            _legacy_quantize_mixed: QuantizeMixed::Dim,
             tempo_center_tolerance: None,
             loop_enabled: true,
             loop_color: Color::Green,
+            track_end_enabled: true,
+            track_end_colors: [Color::Cyan, Color::Orange, Color::Magenta],
             chase_period_ms: 2000,
             meter_brightness: 127,
             meter_gamma: 1.0,
@@ -212,13 +218,48 @@ impl LedConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Djay6Mixer {
+    pub(super) armed: [bool; 4],
+    pub(super) assignments: [Option<FxButtonLight>; 5],
+    pub(super) selected_slots: Option<[Option<usize>; 4]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FxButtonLight {
+    Mixer(super::catalog::MixerEffect),
+    Instant,
+}
+
+const MIXER_SLOT_COLORS: [Color; 5] = [
+    Color::Cyan,
+    Color::Red,
+    Color::Green,
+    Color::Yellow,
+    Color::Blue,
+];
+
+impl Djay6Mixer {
+    pub(super) fn confirmed_slot(&self, feedback: &FeedbackState, deck: usize) -> Option<usize> {
+        let selected = self.selected_slots?;
+        let assignment = Some(FxButtonLight::Mixer(feedback.mixer_effect(deck)?));
+        selected[deck]
+            .filter(|slot| self.assignments[*slot] == assignment)
+            .or_else(|| {
+                self.assignments
+                    .iter()
+                    .position(|entry| *entry == assignment)
+            })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalState {
     /// Zero-based deck index: A=0, B=1, C=2, D=3.
     pub decks: [usize; 2],
     pub shifted: [bool; 2],
     pub pads: [PadMode; 2],
     /// Zero-based deck targeted by each FX strip.
-    pub fx: [usize; 2],
+    pub fx: [u8; 2],
     /// Independently armed Instant FX targets, A-D.
     pub quick: [bool; 4],
     pub vinyl: [bool; 2],
@@ -237,11 +278,12 @@ pub struct LocalState {
     /// Jump-size selection belongs to logical decks, not physical sides.
     pub move_selecting: [bool; 4],
     pub eq_selecting: bool,
+    pub(super) djay6_mixer: Option<Djay6Mixer>,
     pub(super) stem_fx_slot: [Option<u8>; 2],
     /// Parameter knobs 1-3 and dry/wet, by physical FX strip.
     pub fx_positions: [[Option<u8>; 4]; 2],
     /// Per-slot acquisition gates, by physical FX strip.
-    pub fx_acquired: [[bool; 6]; 2],
+    pub fx_acquired: [[bool; 6]; 4],
 }
 
 impl Default for LocalState {
@@ -250,7 +292,7 @@ impl Default for LocalState {
             decks: [0, 1],
             shifted: [false; 2],
             pads: [PadMode::Hotcue; 2],
-            fx: [0, 1],
+            fx: [1, 2],
             quick: [true, false, false, false],
             vinyl: [true; 2],
             motor_enabled: [false; 2],
@@ -263,24 +305,30 @@ impl Default for LocalState {
             tempo_indication: [Indication::Off; 2],
             move_selecting: [false; 4],
             eq_selecting: false,
+            djay6_mixer: None,
             stem_fx_slot: [None; 2],
             fx_positions: [[None; 4]; 2],
-            fx_acquired: [[false; 6]; 2],
+            fx_acquired: [[false; 6]; 4],
         }
     }
 }
 
 /// Some(true) is mismatched, Some(false) matched, None lacks actual state.
-pub fn fx_pickup(feedback: &FeedbackState, local: &LocalState, side: usize) -> [Option<bool>; 4] {
-    let values = &feedback.fx_values[local.fx[side]];
+pub fn fx_pickup(
+    feedback: &FeedbackState,
+    local: &LocalState,
+    side: usize,
+    deck: usize,
+) -> [Option<bool>; 4] {
+    let values = &feedback.fx_values[deck];
     std::array::from_fn(|knob| {
         let physical = local.fx_positions[side][knob]?;
         if knob < 3 {
             let value = values[knob]?;
-            return Some(!local.fx_acquired[side][knob] && value.abs_diff(physical) > 1);
+            return Some(!local.fx_acquired[deck][knob] && value.abs_diff(physical) > 1);
         }
         if (3..6).any(|slot| {
-            !local.fx_acquired[side][slot]
+            !local.fx_acquired[deck][slot]
                 && values[slot].is_some_and(|value| value.abs_diff(physical) > 1)
         }) {
             Some(true)
@@ -327,38 +375,20 @@ impl ButtonRenderer<'_> {
         self.report[offset + 1] = value;
     }
 
-    fn palette(&self, color: Color, active: bool) -> u8 {
-        if !active && self.config.inactive_display == InactiveDisplay::Dark {
-            return 0;
-        }
-        color.base().saturating_add(if active {
+    const fn palette(&self, color: Color, active: bool) -> u8 {
+        let intensity = if active {
             self.config.palette_active_intensity
         } else {
-            self.config.palette_inactive_intensity
-        })
+            match color {
+                Color::White => self.config.palette_inactive_intensity,
+                _ => self.config.palette_inactive_intensity.saturating_sub(1),
+            }
+        };
+        color.base() + intensity
     }
 
     fn state_palette(&self, color: Color, value: Option<u8>) -> u8 {
         value.map_or(0, |value| self.palette(color, value != 0))
-    }
-
-    fn state_raw(&self, value: Option<u8>) -> u8 {
-        value.map_or(0, |value| {
-            let brightness = if value != 0 {
-                self.config.active_brightness
-            } else {
-                match self.config.inactive_display {
-                    InactiveDisplay::Dim => self.config.inactive_brightness,
-                    InactiveDisplay::Dark => 0,
-                }
-            };
-            if brightness == 0 {
-                0
-            } else {
-                // Fixed-color lamps also consume NI base + two-bit intensity.
-                Color::White.base() + (brightness >> 5)
-            }
-        })
     }
 
     fn deck_lights(&mut self, side: usize) {
@@ -376,14 +406,25 @@ impl ButtonRenderer<'_> {
         }
         for (offsets, note) in [([55, 66], 0), ([60, 71], 3), ([61, 72], 4)] {
             let state = self.feedback.notes[deck][note];
-            let value = match (note, state) {
-                (3 | 4, Some(0)) => self.palette(Color::White, false),
-                _ => self.state_raw(state),
-            };
-            self.set(offsets[side], value);
+            let play_trough = note == 0
+                && state == Some(0)
+                && self.feedback.playing[deck] == Some(false)
+                && self.config.palette_active_intensity == self.config.palette_inactive_intensity;
+            self.set(
+                offsets[side],
+                if play_trough {
+                    0
+                } else {
+                    self.state_palette(Color::White, state)
+                },
+            );
         }
         for (offsets, mode, color) in [
-            ([9, 32], PadMode::Hotcue, color),
+            (
+                [9, 32],
+                PadMode::Hotcue,
+                self.hotcue_color(side, deck, color),
+            ),
             ([57, 68], PadMode::Samples, Color::Cyan),
             (
                 [10, 33],
@@ -403,7 +444,7 @@ impl ButtonRenderer<'_> {
         // The physical MUTE lamps are white-only; the hue bits cannot make them cyan.
         let mute = match self.feedback.mute_fx {
             Some(true) => self.palette(Color::White, true),
-            Some(false) => Color::White.base() + self.config.palette_inactive_intensity,
+            Some(false) => self.palette(Color::White, false),
             None => 0,
         };
         self.set([58, 69][side], mute);
@@ -431,7 +472,7 @@ impl ButtonRenderer<'_> {
         );
         self.set(
             [59, 70][side],
-            self.state_raw(Some(u8::from(self.local.shifted[side]))),
+            self.palette(Color::White, self.local.shifted[side]),
         );
         self.set(
             [18, 41][side],
@@ -449,6 +490,17 @@ impl ButtonRenderer<'_> {
         };
         if let Some(color) = detent {
             self.set([11, 34][side], self.palette(color, true));
+        }
+    }
+
+    fn hotcue_color(&self, side: usize, deck: usize, fallback: Color) -> Color {
+        if self.local.djay6_mixer.is_none() || self.local.pads[side] != PadMode::Hotcue {
+            return fallback;
+        }
+        match self.feedback.magic_cue[deck] {
+            Some(true) => Color::Cyan,
+            Some(false) => Color::White,
+            None => fallback,
         }
     }
 
@@ -512,14 +564,21 @@ impl ButtonRenderer<'_> {
     }
 
     fn fx_strip(&mut self, side: usize) {
-        let target = self.local.fx[side];
         for effect in 0..4 {
+            let states = (0..4)
+                .filter(|&deck| self.local.fx[side] & (1 << deck) != 0)
+                .filter_map(|deck| {
+                    self.feedback.notes[deck][32 + effect].map(|value| (deck, value))
+                });
+            let state = states
+                .clone()
+                .find(|&(_, value)| value != 0)
+                .or_else(|| states.into_iter().next());
             self.set(
                 [62, 73][side] + effect,
-                self.state_palette(
-                    self.config.deck_colors[target],
-                    self.feedback.notes[target][32 + effect],
-                ),
+                state.map_or(0, |(deck, value)| {
+                    self.palette(self.config.deck_colors[deck], value != 0)
+                }),
             );
         }
     }
@@ -532,19 +591,38 @@ impl ButtonRenderer<'_> {
             );
             self.set(
                 78 + channel * 4,
-                self.palette(Color::White, self.local.fx[0] == channel),
+                self.palette(Color::White, self.local.fx[0] & (1 << channel) != 0),
             );
             self.set(
                 79 + channel * 4,
-                self.palette(Color::White, self.local.fx[1] == channel),
+                self.palette(Color::White, self.local.fx[1] & (1 << channel) != 0),
             );
             let ext = if self.feedback.thru[channel] == Some(true) {
-                self.state_raw(Some(127))
+                self.palette(Color::White, true)
             } else {
                 0
             };
             self.set(80 + channel * 4, ext);
-            let quick = if let Some(effect) = self.feedback.active_instant_fx(channel) {
+            let quick = if let Some(mixer) = self.local.djay6_mixer {
+                if self.local.shifted.contains(&true) {
+                    if mixer.armed[channel] {
+                        self.palette(Color::Orange, true)
+                    } else {
+                        self.palette(Color::White, false)
+                    }
+                } else if mixer.selected_slots.is_some()
+                    && self.feedback.active_instant_fx(channel).is_some()
+                {
+                    self.palette(Color::Orange, true)
+                } else {
+                    mixer
+                        .confirmed_slot(self.feedback, channel)
+                        .zip(self.feedback.mixer_enabled[channel])
+                        .map_or(0, |(slot, enabled)| {
+                            self.palette(MIXER_SLOT_COLORS[slot], enabled)
+                        })
+                }
+            } else if let Some(effect) = self.feedback.active_instant_fx(channel) {
                 self.palette(
                     [Color::Red, Color::Green, Color::Blue, Color::Yellow][effect],
                     true,
@@ -552,15 +630,45 @@ impl ButtonRenderer<'_> {
             } else {
                 self.feedback.eq_mode[channel].map_or(0, |neural| {
                     let color = if neural { Color::Cyan } else { Color::White };
-                    color.base()
-                        + if self.local.quick[channel] {
-                            self.config.palette_active_intensity
-                        } else {
-                            self.config.palette_inactive_intensity
-                        }
+                    self.palette(color, self.local.quick[channel])
                 })
             };
             self.set(46 + channel, quick);
+        }
+        self.mixer_effect_buttons();
+        let values: [Option<u8>; 4] = std::array::from_fn(|deck| self.feedback.notes[deck][15]);
+        let quantize = if values.iter().any(Option::is_none) {
+            0
+        } else if values
+            .iter()
+            .all(|value| value.is_some_and(|value| value != 0))
+        {
+            self.palette(Color::White, true)
+        } else {
+            self.palette(Color::White, false)
+        };
+        self.set(93, quantize);
+    }
+
+    fn mixer_effect_buttons(&mut self) {
+        if let Some(mixer) = self.local.djay6_mixer {
+            for (index, (assignment, color)) in mixer
+                .assignments
+                .into_iter()
+                .zip(MIXER_SLOT_COLORS)
+                .enumerate()
+            {
+                let light = match assignment {
+                    Some(FxButtonLight::Mixer(_)) => self.palette(
+                        color,
+                        (0..4).all(|deck| mixer.confirmed_slot(self.feedback, deck) == Some(index)),
+                    ),
+                    Some(FxButtonLight::Instant) => self.palette(Color::Orange, true),
+                    None => 0,
+                };
+                self.set(if index == 0 { 54 } else { 49 + index }, light);
+            }
+            return;
         }
         for effect in 0..4 {
             let color = [Color::Red, Color::Green, Color::Blue, Color::Yellow][effect];
@@ -590,25 +698,7 @@ impl ButtonRenderer<'_> {
                 ),
             );
         }
-        self.set(
-            54,
-            Color::Cyan.base() + self.config.palette_inactive_intensity,
-        );
-        let values: [Option<u8>; 4] = std::array::from_fn(|deck| self.feedback.notes[deck][15]);
-        let quantize = if values.iter().any(Option::is_none) {
-            0
-        } else if values
-            .iter()
-            .all(|value| value.is_some_and(|value| value != 0))
-        {
-            self.palette(Color::White, true)
-        } else {
-            match self.config.quantize_mixed {
-                QuantizeMixed::Dim => self.palette(Color::White, false),
-                QuantizeMixed::Dark => 0,
-            }
-        };
-        self.set(93, quantize);
+        self.set(54, self.palette(Color::Cyan, false));
     }
 }
 
@@ -644,18 +734,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn magic_cue_hotcue_lamp_follows_confirmed_bank_of_focused_deck() {
+        use super::super::{catalog::DJAY6_MAGIC_CC, feedback::Decoder};
+
+        let config = LedConfig::default();
+        let bright = |color: Color| color.base() + config.palette_active_intensity;
+        let mut local = super::super::Translator {
+            djay6_mixer: Some(super::super::djay6::Mixer::new(true)),
+            ..super::super::Translator::default()
+        }
+        .local_led_state();
+        let mut feedback = FeedbackState::default();
+        let mut decoder = Decoder::default();
+        let lamps = |feedback: &FeedbackState, local: &LocalState| {
+            let report = render_buttons(&config, feedback, local);
+            [report[10], report[33]]
+        };
+        assert_eq!(
+            lamps(&feedback, &local),
+            [bright(config.deck_colors[0]), bright(config.deck_colors[1])]
+        );
+
+        for (deck, value) in [(0, 127), (1, 0), (2, 0)] {
+            decoder.feed(&[0xb0 | deck, DJAY6_MAGIC_CC, value], |message| {
+                feedback.apply(message, std::time::Duration::ZERO);
+            });
+        }
+        assert_eq!(
+            lamps(&feedback, &local),
+            [bright(Color::Cyan), bright(Color::White)]
+        );
+        local.decks[0] = 2;
+        assert_eq!(lamps(&feedback, &local)[0], bright(Color::White));
+        decoder.feed(&[0xb2, DJAY6_MAGIC_CC, 127, DJAY6_MAGIC_CC, 1], |message| {
+            feedback.apply(message, std::time::Duration::ZERO);
+        });
+        assert_eq!(lamps(&feedback, &local)[0], bright(Color::Cyan));
+        local.pads[0] = PadMode::Stems;
+        let outside_hotcue = lamps(&feedback, &local);
+        local.djay6_mixer = None;
+        assert_eq!(lamps(&feedback, &local)[0], outside_hotcue[0]);
+        local.pads[0] = PadMode::Hotcue;
+        assert_eq!(
+            lamps(&feedback, &local),
+            [bright(config.deck_colors[2]), bright(config.deck_colors[1])]
+        );
+    }
+
+    #[test]
     fn ext_lamps_follow_only_actual_thru_feedback_on_their_fixed_channels() {
         for inactive in [InactiveDisplay::Dim, InactiveDisplay::Dark] {
             // Given unrelated deck/FX selections and visible idle lamps.
             let config = LedConfig {
                 active_brightness: 64,
                 inactive_brightness: 50,
-                inactive_display: inactive,
+                palette_active_intensity: 2,
+                _legacy_inactive_display: inactive,
                 ..config()
             };
             let local = LocalState {
                 decks: [2, 3],
-                fx: [3, 2],
+                fx: [8, 4],
                 quick: [false, true, false, false],
                 ..LocalState::default()
             };
@@ -698,25 +837,26 @@ mod tests {
         );
         // When comparison covers matching tolerance, mismatch and incomplete state.
         assert_eq!(
-            fx_pickup(&feedback, &local, 0),
+            fx_pickup(&feedback, &local, 0, 0),
             [Some(false), Some(true), Some(false), None]
         );
         // Acquired controls stay clear while their own feedback echoes lag.
         local.fx_acquired[0][1] = true;
         assert_eq!(
-            fx_pickup(&feedback, &local, 0),
+            fx_pickup(&feedback, &local, 0, 0),
             [Some(false), Some(false), Some(false), None]
         );
         feedback.fx_values[0][5] = Some(64);
-        assert_eq!(fx_pickup(&feedback, &local, 0)[3], Some(false));
+        assert_eq!(fx_pickup(&feedback, &local, 0, 0)[3], Some(false));
         feedback.fx_values[0][4] = Some(0);
         feedback.fx_values[0][5] = None;
-        assert_eq!(fx_pickup(&feedback, &local, 0)[3], Some(true));
+        assert_eq!(fx_pickup(&feedback, &local, 0, 0)[3], Some(true));
         // Then retargeting uses the new deck, never the old matching values.
-        local.fx[0] = 2;
-        assert_eq!(fx_pickup(&feedback, &local, 0), [None; 4]);
-        local.fx[1] = 0;
-        assert_eq!(fx_pickup(&feedback, &local, 1)[1], Some(true));
+        local.fx[0] = 4;
+        assert_eq!(fx_pickup(&feedback, &local, 0, 2), [None; 4]);
+        local.fx[1] = 1;
+        local.fx_acquired[0][1] = false;
+        assert_eq!(fx_pickup(&feedback, &local, 1, 0)[1], Some(true));
     }
 
     fn feedback() -> FeedbackState {
@@ -735,7 +875,13 @@ mod tests {
             inactive_brightness: 50,
             ..config()
         };
-        for (active, expected, idle) in [(false, 0x45, 0), (false, 0x45, 2), (true, 0x47, 0)] {
+        for (active, expected, idle, colored_idle) in [
+            (false, 0x44, 0, 0x04),
+            (false, 0x45, 1, 0x04),
+            (false, 0x46, 2, 0x05),
+            (false, 0x47, 3, 0x06),
+            (true, 0x46, 0, 0x04),
+        ] {
             let config = LedConfig {
                 palette_inactive_intensity: idle,
                 ..config.clone()
@@ -766,17 +912,12 @@ mod tests {
             // Then fixed-color Play/Shift/REV/FLX use NI white-base intensity bytes,
             // not raw MIDI-like brightness values that obscure the mode distinction.
             for offset in [55, 59, 60, 61, 66, 70, 71, 72] {
-                let expected = if !active && [60, 61, 71, 72].contains(&offset) {
-                    Color::White.base() + idle
-                } else {
-                    expected
-                };
                 assert_eq!(report[1 + offset], expected, "lamp payload offset {offset}");
             }
             assert_eq!(report[1 + 16], Color::Red.base() + 2);
             assert_eq!(report[1 + 39], Color::Red.base() + 2);
-            assert_eq!(report[1 + 17], Color::Red.base() + idle);
-            assert_eq!(report[1 + 40], Color::Red.base() + idle);
+            assert_eq!(report[1 + 17], colored_idle);
+            assert_eq!(report[1 + 40], colored_idle);
             // Selecting decks without feedback cannot inherit C/D's REV or FLX state.
             local.decks = [0, 1];
             let unknown = render_buttons(&config, &feedback, &local);
@@ -813,7 +954,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_software_state_renders_dark_and_known_off_dim() {
+    fn known_off_software_state_uses_idle_backlight_but_unknown_stays_dark() {
         let mut feedback = feedback();
         let mut local = LocalState::default();
         feedback.notes[0][0] = Some(0);
@@ -835,7 +976,7 @@ mod tests {
         let mut local = LocalState::default();
         local.decks[0] = 2;
         let report = render_buttons(&config(), &feedback, &local);
-        assert_eq!(report[1 + 55], 0x47);
+        assert_eq!(report[1 + 55], 0x46);
         assert_eq!(report[1 + 12], Color::Red.base());
         assert_eq!(report[1 + 13], Color::Yellow.base() + 2);
     }
@@ -983,7 +1124,7 @@ mod tests {
         feedback.notes[0][32] = Some(0);
         let mut local = LocalState::default();
         local.decks[0] = 0;
-        local.fx[0] = 2;
+        local.fx[0] = 5;
         let report = render_buttons(&config(), &feedback, &local);
         assert_eq!(report[1 + 62], Color::Yellow.base() + 2);
     }
@@ -992,7 +1133,7 @@ mod tests {
     fn quick_on_mode_and_arming_follow_received_eq_feedback() {
         // Given all four known EQ modes and dark inactive preferences.
         let config = LedConfig {
-            inactive_display: InactiveDisplay::Dark,
+            _legacy_inactive_display: InactiveDisplay::Dark,
             ..LedConfig::default()
         };
         let mut feedback = feedback();
@@ -1026,6 +1167,152 @@ mod tests {
                         }
                 );
             }
+        }
+    }
+
+    #[test]
+    fn djay6_mixer_slot_lamps_follow_readback_and_deck_enable() {
+        use super::super::{catalog::MixerEffect, feedback::Message};
+        let config = config();
+        let mut feedback = feedback();
+        let local = LocalState {
+            djay6_mixer: Some(Djay6Mixer {
+                armed: [false; 4],
+                selected_slots: Some([None, Some(3), None, None]),
+                assignments: [
+                    Some(FxButtonLight::Mixer(MixerEffect::Filter)),
+                    Some(FxButtonLight::Mixer(MixerEffect::Echo)),
+                    Some(FxButtonLight::Mixer(MixerEffect::Reverb)),
+                    Some(FxButtonLight::Mixer(MixerEffect::Echo)),
+                    None,
+                ],
+            }),
+            ..LocalState::default()
+        };
+        for (channel, cc, value) in [
+            (0, 41, 127),
+            (0, 39, 127),
+            (1, 41, 127),
+            (1, 39, 0),
+            (2, 42, 127),
+            (3, 39, 127),
+        ] {
+            feedback.apply(
+                Message {
+                    status: 0xb0 | channel,
+                    number: cc,
+                    value,
+                },
+                std::time::Duration::ZERO,
+            );
+        }
+        let report = render_buttons(&config, &feedback, &local);
+        assert_eq!(
+            report[47..51],
+            [
+                Color::Red.base() + config.palette_active_intensity,
+                Color::Yellow.base() + config.palette_inactive_intensity,
+                0,
+                0,
+            ]
+        );
+        for message in [
+            Message {
+                status: 0xb0,
+                number: 41,
+                value: 0,
+            },
+            Message {
+                status: 0xb1,
+                number: 41,
+                value: 0,
+            },
+            Message {
+                status: 0xb0,
+                number: 42,
+                value: 127,
+            },
+            Message {
+                status: 0xb1,
+                number: 42,
+                value: 127,
+            },
+            Message {
+                status: 0xb3,
+                number: 42,
+                value: 127,
+            },
+        ] {
+            feedback.apply(message, std::time::Duration::ZERO);
+        }
+        let report = render_buttons(&config, &feedback, &local);
+        assert_eq!(
+            report[52],
+            Color::Green.base() + config.palette_active_intensity
+        );
+        assert_eq!(
+            report[47],
+            Color::Green.base() + config.palette_active_intensity
+        );
+        assert_eq!(
+            report[48],
+            Color::Green.base() + config.palette_inactive_intensity
+        );
+    }
+
+    #[test]
+    fn djay6_shift_shows_deck_arming_and_orange_marks_instant_assignments() {
+        let config = config();
+        let feedback = feedback();
+        let mut local = LocalState {
+            djay6_mixer: Some(Djay6Mixer {
+                armed: [true, false, true, false],
+                selected_slots: Some([None; 4]),
+                assignments: [
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Filter,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                    Some(FxButtonLight::Mixer(
+                        super::super::catalog::MixerEffect::Echo,
+                    )),
+                ],
+            }),
+            ..LocalState::default()
+        };
+        let orange = Color::Orange.base() + config.palette_active_intensity;
+        let normal = render_buttons(&config, &feedback, &local);
+        assert_eq!(normal[47..51], [0; 4]);
+        assert_eq!(
+            normal[51..56],
+            [
+                Color::Red,
+                Color::Green,
+                Color::Yellow,
+                Color::Blue,
+                Color::Cyan
+            ]
+            .map(|color| color.base() + config.palette_inactive_intensity)
+        );
+        if let Some(mixer) = &mut local.djay6_mixer {
+            mixer.assignments[3] = Some(FxButtonLight::Instant);
+        }
+        for shifted in [[true, false], [false, true]] {
+            local.shifted = shifted;
+            let report = render_buttons(&config, &feedback, &local);
+            let white = Color::White.base() + config.palette_inactive_intensity;
+            assert_eq!(report[47..51], [orange, white, orange, white]);
+            assert_eq!(report[53], orange);
+            assert_eq!(report[51..53], normal[51..53]);
+            assert_eq!(report[54..56], normal[54..56]);
         }
     }
 
@@ -1179,20 +1466,36 @@ mod tests {
     }
 
     #[test]
-    fn inactive_dark_preference_applies_to_local_selectors_and_modes() {
-        // Given a preference that differs from default dimming.
+    fn inactive_selectors_stay_backlit_even_with_legacy_dark_preference() {
         let config = LedConfig {
-            inactive_display: InactiveDisplay::Dark,
+            _legacy_inactive_display: InactiveDisplay::Dark,
             ..LedConfig::default()
         };
         // When the initial local state is rendered.
         let report = render_buttons(&config, &FeedbackState::default(), &LocalState::default());
-        // Then inactive deck C, sample mode, and CD mode are actually dark.
-        assert_eq!(report[14], 0);
-        assert_eq!(report[58], 0);
-        assert_eq!(report[18], 0);
+        assert_eq!(report[14], Color::Yellow.base());
+        assert_eq!(report[58], Color::Cyan.base());
+        assert_eq!(report[18], Color::Red.base());
         assert_eq!(report[17], Color::Red.base() + 2);
         assert_eq!(report[13], Color::Red.base() + 2);
+    }
+
+    #[test]
+    fn paused_play_has_distinct_lamp_phases_with_equal_brightness() {
+        let config = LedConfig {
+            palette_active_intensity: 1,
+            palette_inactive_intensity: 1,
+            ..config()
+        };
+        let local = LocalState::default();
+        let mut feedback = feedback();
+        feedback.playing[0] = Some(false);
+        feedback.notes[0][0] = Some(127);
+        assert_eq!(render_buttons(&config, &feedback, &local)[56], 0x45);
+        feedback.notes[0][0] = Some(0);
+        assert_eq!(render_buttons(&config, &feedback, &local)[56], 0);
+        feedback.playing[0] = Some(true);
+        assert_eq!(render_buttons(&config, &feedback, &local)[56], 0x45);
     }
 
     #[test]

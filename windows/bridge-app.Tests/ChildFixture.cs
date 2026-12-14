@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using System.Xml.Linq;
+using System.Diagnostics;
 
 namespace S4Bridge.Tests;
 
@@ -12,6 +13,12 @@ internal static class ChildFixture
         if (args.Contains("--generate-mapping")) return Generate(args);
         if (args[0] == "motor-readiness") return await MotorReadinessFixture.Run();
         var profile = args.ElementAtOrDefault(1) ?? "full";
+        if (args[0] is "managed" or "ni-tension" && args.Contains("--prepare-bloop-input"))
+        {
+            Console.WriteLine("S4_BLOOP_PREPARED 1");
+            if (await Console.In.ReadLineAsync() != "S4_BLOOP_BEGIN 1") return 18;
+            Console.WriteLine("S4_BLOOP_ATTACHED 1");
+        }
         if (args[0] == "platter-log")
         {
             Console.WriteLine(DiagnosticsTests.Platter);
@@ -49,6 +56,25 @@ internal static class ChildFixture
                 }
             }
             return 0;
+        }
+        if (args[0] == "prepared-midi")
+        {
+            if (!args.Contains("--prepare-bloop-input") || File.ReadAllText(args[2]) != "prepared")
+                return 14;
+            Console.WriteLine("S4_BLOOP_PREPARED 1");
+            var command = await Console.In.ReadLineAsync();
+            if (command != "S4_BLOOP_BEGIN 1") return 15;
+            if (File.ReadAllText(args[2]) != "published") return 16;
+            Console.WriteLine("S4_BLOOP_ATTACHED 1");
+            Console.WriteLine(ProtocolTests.Status(profile, "starting"));
+            Console.WriteLine(ProtocolTests.Status(profile));
+            while (await Console.In.ReadLineAsync() is { } line)
+            {
+                if (!line.EndsWith(" STOP", StringComparison.Ordinal)) continue;
+                Console.WriteLine(ProtocolTests.Status(profile, "stopping", line.Split(' ')[1]));
+                return 0;
+            }
+            return 17;
         }
         if (args[0].StartsWith("screen-diag", StringComparison.Ordinal))
         {
@@ -160,16 +186,33 @@ internal static class ChildFixture
             return 7;
         }
         var output = args[Array.IndexOf(args, "--generate-mapping") + 1];
+        if (args.Contains("--djay6-fx-config") || args.Contains("--ni-decks")) return 9;
+        var assignable = args.Contains("--djay6-assignable");
         var config = args[Array.IndexOf(args, "--jog-config") + 1];
         var jog = JsonNode.Parse(File.ReadAllText(config))!.AsObject();
         if (jog["scratch_reaction"]!.GetValue<int>() == 149) { Console.Error.WriteLine("GENERATOR_FAILURE"); return 7; }
         if (jog["scratch_speed"]!.GetValue<double>() == 13) return 0;
-        var doc = new XDocument(new XElement("plist", new XElement("dict",
-            new XElement("key", "endpointName"), new XElement("string",
-                jog["scratch_reaction"]!.GetValue<int>() == 148 ? "Foreign MIDI" : "S4 MK3 Bridge BLOOP"),
-            new XElement("key", "decoy"), new XElement("string", "S4 MK3 Bridge BLOOP"),
-            new XElement("key", "scratch"), new XElement("real", jog["scratch_speed"]!.GetValue<double>()))));
-        using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write);
-        doc.Save(stream); return 0;
+        // Use the real offline generator so this fixture cannot silently drift
+        // from its full command, feedback and indexed Favorites contract.
+        var binary = "s4mk3-hid-midi-bridge" + (OperatingSystem.IsWindows() ? ".exe" : "");
+        var packaged = Path.Combine(AppContext.BaseDirectory, "Resources", binary);
+        var engine = Environment.GetEnvironmentVariable("S4_TEST_GENERATOR") ??
+            (File.Exists(packaged) ? packaged : Path.GetFullPath(Path.Combine("target", "debug", binary)));
+        var start = new ProcessStartInfo(engine) { UseShellExecute = false };
+        start.ArgumentList.Add("--midi-backend");
+        start.ArgumentList.Add("bloop");
+        if (assignable) start.ArgumentList.Add("--djay6-assignable");
+        foreach (var arg in new[] { "--generate-mapping", output, "--jog-config", config })
+            start.ArgumentList.Add(arg);
+        using var generator = Process.Start(start) ?? throw new IOException("Missing offline mapping generator.");
+        if (!generator.WaitForExit(10000)) { generator.Kill(true); return 8; }
+        if (generator.ExitCode != 0) return generator.ExitCode;
+        if (jog["scratch_reaction"]!.GetValue<int>() == 148)
+        {
+            var doc = XDocument.Load(output);
+            doc.Descendants("key").Single(k => k.Value == "endpointName").ElementsAfterSelf().First().Value = "Foreign MIDI";
+            doc.Save(output);
+        }
+        return 0;
     }
 }

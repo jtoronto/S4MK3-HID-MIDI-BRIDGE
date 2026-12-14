@@ -58,9 +58,10 @@ def extract_payload(archive: Path, destination: Path) -> str:
             "S4Bridge.exe",
             "Resources/s4mk3-hid-midi-bridge.exe",
             "Resources/S4 MK3 Bridge Windows.djayMidiMapping",
+            "Resources/S4 MK3 Bridge Windows djay 6.djayMidiMapping",
         }
         if not required.issubset(files):
-            raise PackageError("Portable ZIP must include the full Windows bridge and mapping.")
+            raise PackageError("Portable ZIP must include the full Windows bridge and both djay mappings.")
         manifest = json.loads(source.read(manifest_name))
         if (
             manifest["version"] != 1

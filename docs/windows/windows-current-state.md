@@ -11,7 +11,7 @@ for provenance; those paths are not required to build or use the app.
 
 - The shared Rust bridge handles HID, control translation, MIDI, feedback,
   LEDs and jog behavior. The Windows app now creates its own Basic Loopback
-  (BLOOP) endpoint, **S4 MK3 Bridge BLOOP**, through Windows MIDI Services.
+  (BLOOP) endpoint, **Traktor S4 MK3 Bridge (BLOOP)**, through Windows MIDI Services.
   The worker still uses WinMM. LoopBe remains an explicit CLI backend, while
   the normal app and generated Windows mapping use BLOOP. Feedback has separate
   address domains so outgoing control echoes are not treated as Djay state.
@@ -23,7 +23,11 @@ for provenance; those paths are not required to build or use the app.
 - `windows/bridge-app/` is a self-contained win-x64 .NET/Avalonia tray host.
   It stores preferences, generates mappings through the packaged engine,
   supervises the bridge process and its endpoint lease, and provides settings
-  and diagnostics. The endpoint is receipted before publication, retained while
+  and diagnostics. For Full Direct HID and NI Bridge, the host starts the
+  worker before publishing the endpoint. The worker opens feedback input
+  as soon as the port appears and waits for the host to record ownership
+  before starting the controller. See the [startup runbook](runbooks/midi-startup-probe.md).
+  The endpoint is receipted before publication, retained while
   the worker is live, and removed after actual exit and output drain. Failed
   cleanup blocks Start and can be retried with Stop. Recovery preserves
   unowned and saved conflicts rather than deleting by name.
@@ -136,11 +140,43 @@ See [Windows development setup](windows-setup.md) for operational instructions, 
   an unconfirmed release. Neither failure has been reproduced on hardware;
   both need regression and recovery work before acceptance.
 
+## Djay 6 validation order
+
+These checks are pending, not evidence of Windows acceptance. Preserve the
+original preferences and custom mappings. Record the build, djay version,
+selected configuration, start order and actual feedback for each run.
+
+1. **Authorized MIDI-only first.** With the S4 disconnected and an isolated
+   BLOOP test connection, verify both mappings separately. Confirm djay 6
+   `turntable1..4.isPlaying` transitions including stopped, and independent
+   GUI changes of Magic Cue **on and off** for each deck. Check actual zero
+   reports, not toggle presses or command echoes. Stress all four decks'
+   dry/wet across three slots, simultaneous strip changes, pickup and
+   takeover; record lost, duplicated or cross-deck feedback and overflow.
+2. **Reproduce the startup race.** Try djay first and bridge first, including
+   reconnects. Capture reports before and after ready. On the managed host,
+   playback feedback is distinct from readiness and does not establish FX
+   feedback. Verify one initial snapshot per sampled strip only after both
+   playback and assignable FX replies, in either order. With either missing
+   it must stay pending. Retest after changing profiles and restarting.
+3. **Then attended S4 in both modes**, repeating both start orders. Check
+   Direct HID without screens, and NI Bridge with both actual displays,
+   assignment editing and persistence across mode changes. Verify warning
+   colors, direct loop priority and NI-only ring ownership; leave NI loop
+   flashing disabled. Repeat four-deck stress and independent feedback checks
+   with audio muted first. Verify Stop, release and restart before switching
+   modes. Playback status alone cannot establish motor authorization.
+
 ## Packaging and distribution
 
 `windows/build-app.sh` can produce an unsigned, self-contained integration
-package with the actual Windows engine and matching generated mapping, or a
-host-only handoff without them. Screen-enabled integration additionally
+package with the actual Windows engine and both matching BLOOP mappings, or a
+host-only handoff without them. `windows/build-bridge.sh` generates the pair.
+Pass `--mapping` for `S4 MK3 Bridge Windows.djayMidiMapping`; the app build
+looks for `S4 MK3 Bridge Windows djay 6.djayMidiMapping` alongside it unless
+`--djay6-mapping` supplies a different path. Both pass through the same
+profile, release and feedback checks as host export. Keep `Packaging/Release.props`
+in sync with the Cargo release. The separate screen diagnostic package
 requires its access declaration and both helper binaries. Djay, Windows MIDI
 Services with Basic Loopback (provided by the Preview 14 Transports
 installer), and the NI components for NI Bridge are separate dependencies;
@@ -154,9 +190,8 @@ distribution compliance: review applicable source and license obligations
 before sharing. A packaged development build is not a published release or
 proof of hardware readiness.
 
-Use a new output path for every build, including its `.zip.sha256` sidecar:
-the build script checks the directory and ZIP but can overwrite an existing
-sidecar. Both host and packager restore from the local NuGet cache; the
+Use a new output path for every build, including its `.zip.sha256` sidecar.
+Both host and packager restore from the local NuGet cache; the
 packager then runs with `--no-restore`. Build intermediates and generated SDK
 projection files live in a fresh directory under `TMPDIR`, removed when the
 build script exits.

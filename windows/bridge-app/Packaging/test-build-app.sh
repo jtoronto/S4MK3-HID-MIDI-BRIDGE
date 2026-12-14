@@ -17,6 +17,15 @@ printf 'RESTORE_REACHED\n' >&2
 exit 99
 EOF
 chmod +x "$TEMP/dotnet"
+# Only exercise argument handling; the fake restore must stop before projection.
+mkdir "$TEMP/prefix"
+export S4_BRIDGE_WINEPREFIX="$TEMP/prefix"
+export PATH="$TEMP:$PATH"
+cat >"$TEMP/wine" <<'EOF'
+#!/usr/bin/env bash
+exit 98
+EOF
+chmod +x "$TEMP/wine"
 
 expect_rejected() {
     local expected="$1"
@@ -37,6 +46,8 @@ expect_rejected() {
     }
 }
 
+expect_rejected '--djay6-mapping'
+touch "$TEMP/S4 MK3 Bridge Windows djay 6.djayMidiMapping"
 expect_rejected '--screen-supervisor' --screen-access "$TEMP/screen-access.json"
 touch "$TEMP/supervisor.exe"
 expect_rejected '--screen-worker' \

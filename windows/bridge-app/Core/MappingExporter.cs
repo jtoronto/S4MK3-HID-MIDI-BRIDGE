@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Xml.Linq;
 using S4Bridge.Models;
 
 namespace S4Bridge.Core;
@@ -9,14 +8,7 @@ public sealed class MappingExporter(string executable, string temporaryRoot)
     private int exporting;
     public bool IsExporting => Volatile.Read(ref exporting) != 0;
     public event Action<string>? Output;
-    public async Task<string> StageInstallAsync(string root, JogPreferences editor)
-    {
-        var destination = Path.Combine(root, "Generated Mappings", Guid.NewGuid().ToString("N"),
-            "S4 MK3 Bridge Windows.djayMidiMapping");
-        await ExportAsync(destination, editor);
-        return destination;
-    }
-    public async Task ExportAsync(string destination, JogPreferences editor)
+    public async Task ExportAsync(string destination, JogPreferences editor, bool assignable = false)
     {
         if (Interlocked.Exchange(ref exporting, 1) != 0)
             throw new InvalidOperationException("Mapping export already in progress.");
@@ -30,7 +22,7 @@ public sealed class MappingExporter(string executable, string temporaryRoot)
             temporary = Path.Combine(temporaryRoot, "S4BridgeMapping-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
             var jog = Path.Combine(temporary, "jog-config.json");
-            var output = Path.Combine(temporary, "S4 MK3 Bridge Windows.djayMidiMapping");
+            var output = Path.Combine(temporary, DjayMapping.FileName(assignable));
             PreferenceStore.AtomicWrite(jog, config);
             var info = new ProcessStartInfo(executable)
             {
@@ -40,7 +32,10 @@ public sealed class MappingExporter(string executable, string temporaryRoot)
                 RedirectStandardError = true,
                 RedirectStandardInput = true
             };
-            foreach (var arg in new[] { "--generate-mapping", output, "--midi-backend", BloopEndpoint.Backend, "--jog-config", jog })
+            info.ArgumentList.Add("--midi-backend");
+            info.ArgumentList.Add(BloopEndpoint.Backend);
+            if (assignable) info.ArgumentList.Add("--djay6-assignable");
+            foreach (var arg in new[] { "--generate-mapping", output, "--jog-config", jog })
                 info.ArgumentList.Add(arg);
             using var child = new Process { StartInfo = info };
             child.Start();
@@ -60,12 +55,7 @@ public sealed class MappingExporter(string executable, string temporaryRoot)
             Output?.Invoke($"EXPORT_EXIT: {child.ExitCode}");
             if (child.ExitCode != 0) throw new IOException($"Mapping generator failed with status {child.ExitCode}.");
             if (!File.Exists(output)) throw new IOException("Mapping generator produced no file.");
-            var doc = XDocument.Load(output);
-            var endpoint = doc.Root?.Element("dict")?.Elements("key")
-                .SingleOrDefault(key => key.Value == "endpointName")?.ElementsAfterSelf().FirstOrDefault();
-            if (doc.Root?.Name.LocalName != "plist"
-                || endpoint?.Name.LocalName != "string" || endpoint.Value != BloopEndpoint.PortName)
-                throw new InvalidDataException("Generated mapping lacks the Windows BLOOP endpoint identity.");
+            DjayMapping.Validate(output, assignable);
             // A sibling staged file permits atomic, create-new installation across volumes.
             var parent = Path.GetDirectoryName(Path.GetFullPath(destination))!;
             Directory.CreateDirectory(parent);

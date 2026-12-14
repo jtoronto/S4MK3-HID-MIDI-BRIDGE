@@ -15,6 +15,13 @@ pub enum ReplayFixture {
     Playback,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum FxRetarget {
+    #[default]
+    Pickup,
+    Takeover,
+}
+
 #[derive(Debug, Parser)]
 #[command(version, about, group(clap::ArgGroup::new("jog_context").args(["generate_mapping", "midi", "replay_motor_fixture"])))]
 pub struct Args {
@@ -54,6 +61,8 @@ pub struct Args {
     /// Export the full native Djay mapping without opening HID or MIDI.
     #[arg(long, value_name = "PATH", conflicts_with_all = ["midi", "list", "raw"])]
     pub generate_mapping: Option<PathBuf>,
+    #[command(flatten)]
+    pub prototype: PrototypeArgs,
     /// JSON jog preferences for mapping export or full-profile backspin behavior.
     #[arg(
         long,
@@ -71,6 +80,34 @@ pub struct Args {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct PrototypeArgs {
+    /// Use the source-only Djay 6 Mixer FX prototype (macOS `CoreMIDI` only).
+    #[arg(long, conflicts_with = "djay6_assignable")]
+    pub djay6: bool,
+    /// Use the experimental assignable FX profile (macOS `CoreMIDI` or Windows BLOOP).
+    #[arg(long)]
+    pub djay6_assignable: bool,
+    /// Persist confirmed assignable FX choices in this JSON file.
+    #[arg(long, value_name = "PATH", requires = "djay6_assignable", conflicts_with_all = ["generate_mapping", "generate_screen_previews", "replay_motor_fixture", "list", "raw"])]
+    pub djay6_fx_config: Option<PathBuf>,
+    /// Optional loopback OSC destination port for the Djay 6 LOOP tile.
+    #[arg(long, requires = "midi")]
+    pub djay6_osc_port: Option<std::num::NonZeroU16>,
+    /// Experimental: prime unknown loop-size displays on paused decks at startup.
+    #[arg(long, requires_all = ["djay6_assignable", "djay6_osc_port"], conflicts_with_all = ["generate_mapping", "generate_screen_previews", "replay_motor_fixture", "list", "raw"])]
+    pub djay6_osc_loop_refresh: bool,
+    /// Apply physical FX knob positions immediately when a strip changes target.
+    #[arg(long = "djay6-fx-retarget", value_enum, requires_all = ["djay6_assignable", "midi"], conflicts_with_all = ["generate_screen_previews", "replay_motor_fixture"])]
+    pub fx_retarget: Option<FxRetarget>,
+}
+
+impl PrototypeArgs {
+    pub const fn enabled(&self) -> bool {
+        self.djay6 || self.djay6_assignable
+    }
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ManagedArgs {
     /// Accept managed STOP commands and stop normally when stdin closes.
     #[arg(long = "managed-stdin", id = "managed_stdin", conflicts_with_all = ["list", "generate_mapping", "generate_screen_previews", "replay_motor_fixture"])]
@@ -78,6 +115,13 @@ pub struct ManagedArgs {
     /// Host barrier: prepare capture before the MIDI endpoint is published.
     #[arg(long, hide = true, requires = "screen_motor_diagnostic_config")]
     pub prepare_screen_motor_diagnostics: bool,
+    #[arg(
+        long,
+        hide = true,
+        requires = "managed_stdin",
+        conflicts_with = "screen_motor_diagnostic_config"
+    )]
+    pub prepare_bloop_input: bool,
 }
 
 #[derive(Debug, clap::Args)]

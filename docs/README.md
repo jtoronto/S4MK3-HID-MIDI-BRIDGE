@@ -16,6 +16,8 @@ record; they are not evidence of broader physical acceptance.
 
 - [configurable controls](guides/configurable-controls.md)
 - [controls state sync](guides/controls-state-sync.md)
+- [Djay 6 setup and controls on both platforms](user-guide.md#choose-your-djay-profile)
+- [Earlier standalone djay 6 macOS development build](guides/djay-6-macos-development.md)
 - [jog tension integration](guides/jog-tension-integration.md)
 - [led feedback](guides/led-feedback.md)
 - [screen driver handover](guides/screen-driver-handover.md)
@@ -37,6 +39,7 @@ record; they are not evidence of broader physical acceptance.
 - [release 0.2.0 beta.2](releases/notes/release-0.2.0-beta.2.md)
 - [release 0.2.1 beta.1](releases/notes/release-0.2.1-beta.1.md)
 - [release 0.4.0 beta.1](releases/notes/release-0.4.0-beta.1.md)
+- [0.6.0-beta.1 — djay 6 on Mac and Windows](releases/notes/release-0.6.0-beta.1.md)
 - [release 0.3.0 beta.1](releases/notes/release-0.3.0-beta.1.md)
 
 ### releases/validation
@@ -46,16 +49,21 @@ record; they are not evidence of broader physical acceptance.
 - [release 0.2.0 beta.2 validation](releases/validation/release-0.2.0-beta.2-validation.md)
 - [release 0.2.1 beta.1 validation](releases/validation/release-0.2.1-beta.1-validation.md)
 - [release 0.4.0 beta.1 validation](releases/validation/release-0.4.0-beta.1-validation.md)
+- [0.6.0-beta.1 package checks and publication limits](releases/validation/release-0.6.0-beta.1-validation.md)
 - [release 0.3.0 beta.1 validation](releases/validation/release-0.3.0-beta.1-validation.md)
 
 ### research/design
 
 - [design](research/design/design.md)
 - [led mapping plan](research/design/led-mapping-plan.md)
+- [Shared bridge follow-up plan](research/design/shared-bridge-follow-ups-2026-12-04.md)
 
 ### research/djay
 
 - [external input software comparison](research/djay/external-input-software-comparison.md)
+- [djay 6 OSC and MIDI feedback: first macOS session](research/djay/osc-session-1-2026-12-01.md)
+- [djay 6 profiles and controls design draft](research/djay/djay-6-profile-draft-2026-12-02.md)
+- [Djay 6 remaining work plan](research/djay/djay-6-remaining-work-plan-2026-12-04.md)
 - [traktor djay comparison](research/djay/traktor-djay-comparison.md)
 
 ### research/hardware
@@ -95,6 +103,9 @@ record; they are not evidence of broader physical acceptance.
 
 ### validation/feedback
 
+- [Djay 6 assignable FX prototype](validation/feedback/djay-6-assignable-fx-prototype-2026-12-02.md)
+- [Djay 6 physical S4 prototype](validation/feedback/djay-6-s4-prototype-2026-12-02.md)
+- [Djay 6 Mixer FX menu and MIDI readback](validation/feedback/djay-6-mixer-fx-menu-2026-12-04.md)
 - [key feedback order validation](validation/feedback/key-feedback-order-validation.md)
 - [led fx state fixes validation](validation/feedback/led-fx-state-fixes-validation.md)
 - [traktor ring capture](validation/feedback/traktor-ring-capture.md)
@@ -171,6 +182,7 @@ record; they are not evidence of broader physical acceptance.
 
 ### windows/runbooks
 
+- [djay 6 MIDI startup probe](windows/runbooks/midi-startup-probe.md)
 - [windows loopmidi comparison runbook 20261107](windows/runbooks/windows-loopmidi-comparison-runbook-20261107.md)
 
 ### windows/validation
@@ -191,6 +203,8 @@ record; they are not evidence of broader physical acceptance.
 - [windows midi probe validation](windows/validation/windows-midi-probe-validation.md)
 - [windows motor timing validation 20261109](windows/validation/windows-motor-timing-validation-20261109.md)
 - [windows ni decks validation 20261123](windows/validation/windows-ni-decks-validation-20261123.md)
+- [Windows djay 6 mapping and OSC shakedown](windows/validation/djay6-shakedown-2026-12-13.md)
+- [Windows djay 6 MIDI startup and Direct HID reconnect](windows/validation/midi-startup-2026-12-14.md)
 - [windows ni service cancellation validation 20261104](windows/validation/windows-ni-service-cancellation-validation-20261104.md)
 - [windows recovery validation 20261104](windows/validation/windows-recovery-validation-20261104.md)
 - [windows screen motor diagnostic validation 20261116](windows/validation/windows-screen-motor-diagnostic-validation-20261116.md)

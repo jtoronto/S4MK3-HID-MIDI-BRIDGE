@@ -6,11 +6,135 @@ pub const EQ_MODE_NOTE: u8 = 20;
 pub const EXT_THRU_CC: u8 = 21;
 pub const INTERNAL_MODE_CC: u8 = 22;
 pub const TEMPO_POSITION_CC: u8 = 113;
+pub(super) const LOOP_LENGTH_CC: u8 = 1;
 pub const SCRATCHING_MODE_NOTE: u8 = 7;
 pub const MUTE_FX_INPUT_CHANNEL: u8 = 4;
 pub const MUTE_FX_FEEDBACK_CHANNEL: u8 = 6;
 pub const MUTE_FX_FEEDBACK_CC: u8 = 9;
 pub const MUTE_FX_BINDING: Binding = note("mute_mode", 4, "mixer.toggleUnmixerMuteFxEnabled", None);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MixerEffect {
+    Filter,
+    Echo,
+    Reverb,
+    Gate,
+    Noise,
+    Crush,
+    Bandpass,
+    Drift,
+    Pulse,
+    Freeze,
+    Vocalpass,
+    LegacyEcho,
+    LegacyReverb,
+    Alarm,
+    NeuralMix,
+}
+
+impl MixerEffect {
+    pub(super) const ALL: [Self; 15] = [
+        Self::Filter,
+        Self::Echo,
+        Self::Reverb,
+        Self::Gate,
+        Self::Noise,
+        Self::Crush,
+        Self::Bandpass,
+        Self::Drift,
+        Self::Pulse,
+        Self::Freeze,
+        Self::Vocalpass,
+        Self::LegacyEcho,
+        Self::LegacyReverb,
+        Self::Alarm,
+        Self::NeuralMix,
+    ];
+
+    pub(super) const fn feedback_cc(self) -> u8 {
+        40 + self as u8
+    }
+    pub(super) const fn parameter(self) -> &'static str {
+        match self {
+            Self::Filter => "FilterFXFilter",
+            Self::Echo => "FilterFXFilterEcho",
+            Self::Reverb => "FilterFXFilterReverb",
+            Self::Gate => "FilterFXFilterGate",
+            Self::Noise => "FilterFXNoiseAlternative",
+            Self::Crush => "FilterFXBitcrusher",
+            Self::Bandpass => "FilterFXBandpassreject",
+            Self::Drift => "FilterFXMacroHydrantLanding",
+            Self::Pulse => "FilterFXMacroRiserStutter",
+            Self::Freeze => "FilterFXMacroCooldownJetStream",
+            Self::Vocalpass => "FilterFXUnmixerInstrumentalFilter",
+            Self::LegacyEcho => "FilterFXEcho",
+            Self::LegacyReverb => "FilterFXReverb",
+            Self::Alarm => "FilterFXAlarm",
+            Self::NeuralMix => "FilterFXUnmixer",
+        }
+    }
+
+    pub(super) const fn binding(self, per_deck: bool) -> Binding {
+        let number = match self {
+            Self::Filter => 74,
+            Self::Echo => 75,
+            _ => 91 + self as u8,
+        };
+        let target = if per_deck {
+            "turntable{deck}.filterFXSelect"
+        } else {
+            "mixer.filterFXSelect"
+        };
+        note("mixer_fx_select", number, target, None)
+    }
+}
+
+pub(super) const MIXER_ENABLE_CC: u8 = 39;
+pub(super) const MIXER_ENABLE: Binding = note(
+    "mixer_fx_select",
+    92,
+    "turntable{deck}.toggleFilterEnabled",
+    None,
+);
+
+pub(super) const DJAY6_INSTANT: Binding =
+    note("mixer_fx_2", 16, "turntable{deck}.instantFx1", None);
+pub(super) const DJAY6_MAGIC: Binding = note(
+    "hotcue_mode",
+    76,
+    "turntable{deck}.toggleMagicCuePoints",
+    None,
+);
+pub(super) const DJAY6_MAGIC_CC: u8 = 117;
+pub(super) const DJAY6_TRACK_END_NOTE: u8 = 118;
+pub(super) const DJAY6_SCHEDULE_PLAY: Binding =
+    note("play", 77, "turntable{deck}.playPauseScheduled", None);
+pub(super) const DJAY6_SCHEDULE_PADS: [Binding; 8] = [
+    note("pad_1", 78, "turntable{deck}.scheduleCuePoint1", None),
+    note("pad_2", 79, "turntable{deck}.scheduleCuePoint2", None),
+    note("pad_3", 80, "turntable{deck}.scheduleCuePoint3", None),
+    note("pad_4", 81, "turntable{deck}.scheduleCuePoint4", None),
+    note("pad_5", 82, "turntable{deck}.scheduleCuePoint5", None),
+    note("pad_6", 83, "turntable{deck}.scheduleCuePoint6", None),
+    note("pad_7", 84, "turntable{deck}.scheduleCuePoint7", None),
+    note("pad_8", 85, "turntable{deck}.scheduleCuePoint8", None),
+];
+pub(super) const DJAY6_MIXER_CHANNEL: u8 = 4;
+pub(super) const DJAY6_JUMP_RESTORES: [Binding; 3] = [
+    note(
+        "jump_restore",
+        86,
+        "turntable{deck}.skipDuration128Beats",
+        None,
+    ),
+    note(
+        "jump_restore",
+        87,
+        "turntable{deck}.skipDurationSegment",
+        None,
+    ),
+    note("jump_restore", 88, "turntable{deck}.skipDurationLoop", None),
+];
 
 pub(super) const fn stem_fx_binding(number: u8) -> Binding {
     note("stem_fx_route", number, "", None)
@@ -120,7 +244,7 @@ const fn relative(
     binding(input, number, Kind::Relative, target, shifted)
 }
 
-const fn note(
+pub(super) const fn note(
     input: &'static str,
     number: u8,
     target: &'static str,
@@ -183,7 +307,7 @@ pub const DECK_BINDINGS: &[Binding] = &[
     },
     relative(
         "loop_encoder",
-        1,
+        LOOP_LENGTH_CC,
         "turntable{deck}.autoLoopDurationRotary",
         Some("turntable{deck}.autoLoopMoveRotary"),
     ),
@@ -261,6 +385,8 @@ pub const FX_BROWSE_BINDINGS: &[Binding; 3] = &[
 ];
 
 /// Left strip suffixes are shared by button and knob event families.
+pub(super) const FX_SNAPSHOT_CC: [u8; 6] = [104, 105, 106, 107, 108, 109];
+
 pub const FX_LEFT_BINDINGS: &[Binding] = &[
     note("fx_on", 32, "turntable{deck}.fxActive", None),
     note(

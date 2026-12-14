@@ -1,4 +1,9 @@
-//! Live-data quadrants and a reactive physical STEMS legend.
+//! Live-data quadrants, physical STEMS legends, and FX assignment selection.
+
+#[path = "fx_assignment.rs"]
+mod fx_assignment;
+#[path = "settings_page.rs"]
+mod settings_page;
 
 pub use super::info::{Info, TempoPickup};
 use super::{Frame, HEIGHT, WIDTH, rgb};
@@ -33,7 +38,15 @@ pub struct FxWarning {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Empty,
+    Settings(SettingsPage),
     Info(Info),
+    FxAssignment {
+        button: &'static str,
+        current: &'static str,
+        previous: Option<&'static str>,
+        candidate: &'static str,
+        next: Option<&'static str>,
+    },
     Stems {
         shifted: bool,
         pads: [PadState; 8],
@@ -50,12 +63,35 @@ pub enum Page {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsPage {
+    Root {
+        deck: u8,
+        stems_eq: Option<bool>,
+        global: bool,
+        fx_selected: bool,
+        favorites: bool,
+    },
+    DeckFx {
+        favorites: bool,
+    },
+    Resonance {
+        reported: Option<u8>,
+        edit: Option<u8>,
+        saved: bool,
+    },
+}
+
 impl Page {
     #[must_use]
     pub const fn selecting(&self) -> bool {
         match self {
             Self::Info(info) => info.selecting,
-            Self::Empty | Self::Stems { .. } | Self::StemFx { .. } => false,
+            Self::Empty
+            | Self::Settings(_)
+            | Self::FxAssignment { .. }
+            | Self::Stems { .. }
+            | Self::StemFx { .. } => false,
         }
     }
 }
@@ -68,7 +104,18 @@ pub fn render_phase(page: &Page, frame: &mut Frame, bright: bool) {
     frame.clear(BACKGROUND);
     let (shifted, pads, fx, backspin) = match page {
         Page::Empty => return,
+        Page::Settings(settings) => return settings_page::render(*settings, frame),
         Page::Info(info) => return super::info::render(info, frame, bright),
+        Page::FxAssignment {
+            button,
+            current,
+            previous,
+            candidate,
+            next,
+        } => {
+            fx_assignment::render(frame, button, current, *previous, candidate, *next);
+            return;
+        }
         Page::StemFx {
             deck,
             slot,

@@ -258,6 +258,7 @@ final class PlatterDiagnosticsTests: XCTestCase {
             supportURL: fixture.appendingPathComponent("support"),
             agent: TestNIHardwareAgent()
         )
+        model.run.profile = .full
         model.run.logLevel = "debug"
         model.startMotorDiagnosticCapture()
         let captureURL = try XCTUnwrap(model.motorDiagnosticURL)

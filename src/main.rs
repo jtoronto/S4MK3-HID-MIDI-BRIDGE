@@ -58,10 +58,86 @@ struct ProbeCounts {
 }
 
 fn main() -> anyhow::Result<()> {
+    // The diagnostic build has no route to controller initialization, even
+    // if launched directly without its supervising Windows process.
+    #[cfg(any(s4_startup_probe, test))]
+    if cfg!(s4_startup_probe) {
+        return full::startup_probe::run();
+    }
     run_cli(Args::parse())
 }
 
+fn validate_djay6(args: &Args) -> anyhow::Result<()> {
+    ensure!(
+        args.prototype.djay6_fx_config.is_none() || matches!(args.midi, Some(MidiProfile::Full)),
+        "--djay6-fx-config requires live --midi full"
+    );
+    ensure!(
+        args.prototype.djay6_osc_port.is_none() || args.prototype.enabled(),
+        "--djay6-osc-port requires a Djay 6 profile"
+    );
+    if args.prototype.enabled() {
+        ensure!(
+            (cfg!(target_os = "macos") && args.midi_backend == midi_transport::Backend::CoreMidi)
+                || (args.prototype.djay6_assignable
+                    && args.midi_backend == midi_transport::Backend::Bloop),
+            "Djay 6 requires macOS CoreMIDI or --djay6-assignable with BLOOP"
+        );
+        ensure!(
+            args.generate_mapping.is_some()
+                || args.screens.generate_screen_previews.is_some()
+                || matches!(args.midi, Some(MidiProfile::Full)),
+            "--djay6 requires --midi full, --generate-mapping, or --generate-screen-previews"
+        );
+    }
+    ensure!(
+        !args.prototype.djay6_assignable
+            || args.midi_backend == midi_transport::Backend::Bloop
+            || args.generate_mapping.is_some()
+            || args.screens.generate_screen_previews.is_some()
+            || args.screens.enabled
+            || args.screens.control_stdin
+            || args.screens.ni_decks,
+        "--djay6-assignable requires screens in live CoreMIDI mode"
+    );
+    Ok(())
+}
+
+fn export_mapping(args: &Args, path: &std::path::Path) -> anyhow::Result<()> {
+    if args.prototype.djay6_assignable {
+        full::mapping::write_djay6_assignable(path, args.jog_config.as_deref(), args.midi_backend)?;
+    } else if args.prototype.djay6 {
+        full::mapping::write_djay6(path, args.jog_config.as_deref())?;
+    } else {
+        full::mapping::write_for_backend(path, args.jog_config.as_deref(), args.midi_backend)?;
+    }
+    for control in full::catalog::LOCAL_CONTROLS {
+        info!(
+            input = control.name,
+            reason = control.reason,
+            "LOCAL_CONTROL"
+        );
+    }
+    for control in full::catalog::UNSUPPORTED_CONTROLS {
+        info!(
+            input = control.name,
+            reason = control.reason,
+            "UNASSIGNED_CONTROL"
+        );
+    }
+    info!(path = %path.display(), "DJAY_MAPPING_EXPORTED");
+    Ok(())
+}
+
 fn run_cli(args: Args) -> anyhow::Result<()> {
+    if args.managed.prepare_bloop_input {
+        anyhow::ensure!(
+            args.midi_backend == midi_transport::Backend::Bloop
+                && matches!(args.midi, Some(MidiProfile::Full)),
+            "prepared input requires the full BLOOP profile"
+        );
+    }
+    validate_djay6(&args)?;
     let ni_tension = ni_runtime::settings(
         &args,
         std::env::var_os("S4_BRIDGE_NI_JOGT_TRIAL_FILE").is_some(),
@@ -115,31 +191,22 @@ fn run_cli(args: Args) -> anyhow::Result<()> {
     }
 
     if let Some(path) = &args.generate_mapping {
-        full::mapping::write_for_backend(path, args.jog_config.as_deref(), args.midi_backend)?;
-        for control in full::catalog::LOCAL_CONTROLS {
-            info!(
-                input = control.name,
-                reason = control.reason,
-                "LOCAL_CONTROL"
-            );
-        }
-        for control in full::catalog::UNSUPPORTED_CONTROLS {
-            info!(
-                input = control.name,
-                reason = control.reason,
-                "UNASSIGNED_CONTROL"
-            );
-        }
-        info!(path = %path.display(), "DJAY_MAPPING_EXPORTED");
-        return Ok(());
+        return export_mapping(&args, path);
     }
     if let Some(path) = &args.screens.generate_screen_previews {
-        full::screens::write_previews(path)?;
+        full::screens::write_previews(
+            path,
+            args.prototype.enabled(),
+            args.prototype.djay6_assignable,
+        )?;
         info!(path = %path.display(), "SCREEN_PREVIEWS_EXPORTED: no USB or MIDI opened");
         return Ok(());
     }
     if !args.list {
         args.midi_backend.validate_runtime()?;
+    }
+    if let Some(path) = args.prototype.djay6_fx_config.as_deref() {
+        full::validate_djay6_fx_config(path)?;
     }
     let jog = matches!(args.midi, Some(MidiProfile::Full))
         .then(|| full::jog::Config::load(args.jog_config.as_deref()))
@@ -193,9 +260,14 @@ fn run_owned(
     if let Some(capture) = &capture {
         args.capture_handle = capture.handle();
     }
-    let mut session = (!args.list)
-        .then(|| lifecycle::Session::new(&args, ni_tension))
-        .transpose()?;
+    let mut session = if args.list {
+        None
+    } else {
+        let Some(session) = lifecycle::Session::new(&args, ni_tension)? else {
+            return Ok(());
+        };
+        Some(session)
+    };
     let open = open_and_run;
     #[cfg(all(test, target_os = "macos"))]
     let open = if ni_process_tests::active() {
@@ -887,6 +959,132 @@ mod tests {
         ] {
             assert!(Args::try_parse_from(invalid).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn bloop_allows_only_assignable_djay6_and_does_not_prime_loops_by_default() -> anyhow::Result<()>
+    {
+        for (backend, flag, valid) in [
+            ("bloop", "--djay6-assignable", true),
+            ("loopbe", "--djay6-assignable", false),
+            ("bloop", "--djay6", false),
+        ] {
+            let args = Args::try_parse_from([
+                "bridge",
+                "--midi-backend",
+                backend,
+                "--midi",
+                "full",
+                "--screens",
+                flag,
+                "--djay6-osc-port",
+                "19100",
+            ])?;
+            assert_eq!(validate_djay6(&args).is_ok(), valid);
+            assert!(!args.prototype.djay6_osc_loop_refresh);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn screenless_assignable_is_limited_to_full_bloop() -> anyhow::Result<()> {
+        for (backend, profile, valid) in [
+            ("bloop", "full", true),
+            ("core-midi", "full", false),
+            ("loopbe", "full", false),
+            ("bloop", "minimal", false),
+        ] {
+            let args = Args::try_parse_from([
+                "bridge",
+                "--midi-backend",
+                backend,
+                "--midi",
+                profile,
+                "--managed-stdin",
+                "--until-stopped",
+                "--djay6-assignable",
+                "--djay6-fx-config",
+                "fx.json",
+            ])?;
+            assert!(!args.screens.enabled && !args.screens.control_stdin && !args.screens.ni_decks);
+            assert_eq!(validate_djay6(&args).is_ok(), valid);
+            assert_eq!(ni_runtime::settings(&args, false)?, None);
+        }
+        let ni = Args::try_parse_from([
+            "bridge",
+            "--midi-backend",
+            "bloop",
+            "--midi",
+            "full",
+            "--ni-decks",
+            "--managed-stdin",
+            "--djay6-assignable",
+        ])?;
+        validate_djay6(&ni)?;
+        assert_eq!(ni_runtime::settings(&ni, false).is_ok(), cfg!(windows));
+        Ok(())
+    }
+
+    #[test]
+    fn djay6_fx_config_requires_assignable_live_full() -> anyhow::Result<()> {
+        assert!(Args::try_parse_from(["bridge", "--djay6-fx-config", "fx.json"]).is_err());
+        let minimal = Args::try_parse_from([
+            "bridge",
+            "--midi",
+            "--djay6-assignable",
+            "--screens",
+            "--djay6-fx-config",
+            "fx.json",
+        ])?;
+        assert!(validate_djay6(&minimal).is_err());
+        assert!(
+            Args::try_parse_from([
+                "bridge",
+                "--djay6-assignable",
+                "--djay6-fx-config",
+                "fx.json",
+                "--generate-mapping",
+                "mapping.plist",
+            ])
+            .is_err()
+        );
+        let full = Args::try_parse_from([
+            "bridge",
+            "--midi",
+            "full",
+            "--djay6-assignable",
+            "--screens",
+            "--djay6-fx-config",
+            "fx.json",
+        ])?;
+        if cfg!(target_os = "macos") {
+            validate_djay6(&full)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn ni_assignable_profile_uses_ni_owned_screens() -> anyhow::Result<()> {
+        let args = Args::try_parse_from([
+            "bridge",
+            "--midi",
+            "full",
+            "--ni-decks",
+            "--managed-stdin",
+            "--djay6-assignable",
+            "--djay6-fx-config",
+            "fx.json",
+            "--djay6-fx-retarget",
+            "takeover",
+            "--djay6-osc-port",
+            "19100",
+            "--djay6-osc-loop-refresh",
+        ])?;
+        validate_djay6(&args)?;
+        assert_eq!(ni_runtime::settings(&args, false)?, Some(107));
+        assert!(!args.screens.enabled && !args.screens.control_stdin);
         Ok(())
     }
 

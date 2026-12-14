@@ -34,10 +34,13 @@ func bridgeStatusMenu(controller: BridgeController?, state: BridgeState, target:
         add("Enable screens - stop NI driver", #selector(AppDelegate.enableScreens),
             enabled: state == .running && controller?.screens.busy == false, id: "screens.retry")
     }
-    add("Restart Native Instruments screen driver", #selector(AppDelegate.restoreDriver),
-        enabled: controller?.screens.busy == false && state != .stopping && state != .recovering
-            && (controller?.screens.preferences.enabled == false || controller?.screens.driverRunning != true),
-        id: "screens.restore")
+    }
+    if controller?.run.mode != .ni || controller?.isBusy == false {
+        add("Restart Native Instruments screen driver", #selector(AppDelegate.restoreDriver),
+            enabled: controller?.screens.busy == false && state != .stopping && state != .recovering
+                && (controller?.run.mode == .ni || controller?.screens.preferences.enabled == false
+                    || controller?.screens.driverRunning != true),
+            id: "screens.restore")
     }
     menu.addItem(.separator())
     add("Settings…", #selector(AppDelegate.showSettings))

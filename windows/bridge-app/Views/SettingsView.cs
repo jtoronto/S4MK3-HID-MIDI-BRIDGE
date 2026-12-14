@@ -33,6 +33,8 @@ internal sealed partial class SettingsView : Grid
     private Control? modeControl;
     private Control? profileControl;
     private Control? ledNotice;
+    private Control? trackEnd;
+    private Control? rawReports;
     private ResponsePreview? response;
     private string errorDetail = "";
     public SettingsView(HostController controller, SettingsWindow? window = null, Func<Task>? requestQuit = null)
@@ -112,7 +114,8 @@ internal sealed partial class SettingsView : Grid
     }
     private void Update()
     {
-        status.Text = $"Bridge: {host.Supervisor.State} | Screens: {host.ScreenStatus}";
+        status.Text = $"Bridge: {host.Supervisor.State} | Screens: {host.ScreenStatus}" +
+            (host.Supervisor.State == "ready" ? host.Supervisor.Launch?.PlaybackStatus : "");
         errorDetail = host.FormatErrorDetail(fields.Error);
         var hasError = errorDetail.Length > 0;
         error.Text = errorDetail.Length > 200 ? errorDetail[..200] + "..." : errorDetail;
@@ -127,12 +130,19 @@ internal sealed partial class SettingsView : Grid
             && host.Supervisor.State is not ("stopping" or "checking") && fields.Valid;
         reset.IsEnabled = !host.Operating && !host.Screens.Busy;
         foreach (var field in captureLocked) field.IsEnabled = !host.Diagnostics.Capturing;
-        if (modeControl is not null)
-            modeControl.IsEnabled = host.CanChangeMode && host.FieldsValid && fields.Valid;
+        var run = host.Store.Editor.Run;
+        var full = host.SelectedMode == BridgeMode.NiBridge || run.Profile == "full";
+        var assignable = full && run.Djay6Assignable;
+        if (modeControl is not null) modeControl.IsEnabled = host.CanChangeMode && fields.Valid;
+        if (djayProfile is not null) djayProfile.IsEnabled = host.CanChangeDjayProfile && host.FieldsValid && fields.Valid;
         if (profileControl is not null)
-            profileControl.IsEnabled = !host.Screens.Busy && !host.Diagnostics.Capturing;
-        if (ledNotice is not null)
-            ledNotice.IsVisible = host.SelectedMode == BridgeMode.DirectHid && host.Store.Editor.Run.Profile != "full";
+            profileControl.IsEnabled = !host.Screens.Busy && !host.Diagnostics.Capturing && fields.Valid;
+        if (ledNotice is not null) ledNotice.IsVisible = !full;
+        if (djayOptions is not null) djayOptions.IsVisible = assignable;
+        if (loopRefresh is not null) loopRefresh.IsEnabled = run.OscEnabled;
+        if (trackEnd is not null) trackEnd.IsVisible = assignable;
+        if (rawReports is not null) rawReports.IsEnabled = !assignable;
+        RefreshMappingStatus();
         UpdateBloop();
         foreach (var control in niTensionControls) control.Refresh();
         UpdateScreens();
@@ -147,7 +157,7 @@ internal sealed partial class SettingsView : Grid
     private async Task ResetAsync()
     {
         if (await ConfirmAsync("Reset preferences?",
-               "Restore editor defaults? Saved preferences remain unchanged until Save. Any pending NI recovery is preserved.",
+               "Restore editor defaults? Running mode and profiles are preserved. Saved preferences remain unchanged until Save. Any pending NI recovery is preserved.",
                "Reset editor"))
         { host.Reset(); BuildTabs(); }
     }

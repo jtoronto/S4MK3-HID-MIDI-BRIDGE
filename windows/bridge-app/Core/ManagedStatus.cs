@@ -86,6 +86,8 @@ public sealed class LaunchState(Guid id, int processId, string profile, string b
     public ManagedStatus? Status { get; private set; }
     public bool StopUnconfirmed { get; private set; }
     public bool IsReady => State == "ready" && !StopUnconfirmed;
+    public string PlaybackStatus => !IsReady || Profile != "full" ? "" :
+        Status?.Readiness.Feedback == "received" ? " | Playback feedback received" : " | Waiting for playback feedback";
     public bool Accept(ManagedStatus status)
     {
         if (status.Profile != Profile || status.Backend != Backend || StopUnconfirmed) return false;

@@ -26,6 +26,7 @@ final class ScreenProcessTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         let agent = TestNIHardwareAgent()
         let model = try BridgeController(resourceURL: fixture, supportURL: fixture.appendingPathComponent("support"), agent: agent)
+        model.run.profile = .full
         let initial = expectation(description: "initial active acknowledgement")
         let disabled = expectation(description: "live off acknowledgement")
         let resumed = expectation(description: "live on acknowledgement")

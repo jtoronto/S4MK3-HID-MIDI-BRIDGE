@@ -28,8 +28,11 @@ public sealed class HostController
     public bool NiTensionEnabled => CanSetNiTension;
     public BridgeMode SelectedMode => trialLauncher ? BridgeMode.NiBridge :
         CanUseLegacyScreenControls ? BridgeMode.DirectHid : Store.Editor.Run.Mode;
-    public bool CanChangeMode => !trialLauncher && !CanUseLegacyScreenControls && !Operating &&
-        !Supervisor.HasOwnedResources && !Screens.Busy && !Diagnostics.Capturing && FieldsValid;
+    public bool CanChangeMode => !trialLauncher && !CanUseLegacyScreenControls && CanChangeDjayProfile && FieldsValid;
+    public bool CanChangeDjayProfile => !Operating && !Supervisor.HasOwnedResources &&
+        !Screens.Busy && !Diagnostics.Capturing;
+    public bool ExportAssignable => Supervisor.HasChild && Supervisor.ActiveSpec is { Diagnostic: false } spec
+        ? spec.Run.Djay6Assignable : Store.Editor.Run.Djay6Assignable;
     public bool CanUseLegacyScreenControls => !trialLauncher &&
         Environment.GetEnvironmentVariable(ScreenMotorDiagnostics.EnvironmentVariable) is not null;
     public string ScreenStatus => CanUseLegacyScreenControls ? Screens.State :
@@ -232,9 +235,16 @@ public sealed class HostController
     public void Edited() { Message = "Unsaved changes"; Changed?.Invoke(); }
     public void Reset()
     {
-        var mode = Store.Editor.Run.Mode;
+        var previous = Store.Editor.Run;
+        var assignable = ExportAssignable;
+        var preserveProfile = !CanChangeDjayProfile;
         Store.Reset();
-        if (Supervisor.HasOwnedResources) Store.Editor.Run.Mode = mode;
+        if (preserveProfile)
+        {
+            Store.Editor.Run.Mode = previous.Mode;
+            Store.Editor.Run.Profile = previous.Profile;
+            Store.Editor.Run.Djay6Assignable = assignable;
+        }
         Error = ""; Message = "Defaults restored. Save to keep them."; Changed?.Invoke();
     }
     public async Task QuitAsync()

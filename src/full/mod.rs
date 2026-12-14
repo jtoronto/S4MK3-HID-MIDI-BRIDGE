@@ -2,9 +2,12 @@
 
 mod backspin;
 pub mod catalog;
+mod djay6;
+mod favorites;
 pub mod feedback;
 pub mod jog;
 pub mod leds;
+mod loop_refresh;
 pub mod mapping;
 pub mod output;
 mod platter_bend;
@@ -14,6 +17,9 @@ mod raw;
 pub mod replay;
 mod ring_position;
 pub mod screens;
+mod settings;
+#[cfg(any(s4_startup_probe, test))]
+pub mod startup_probe;
 mod stem_fx;
 mod tempo_pickup;
 
@@ -36,6 +42,12 @@ enum Deck {
 }
 
 impl Deck {
+    const ALL: [Self; 4] = [Self::A, Self::B, Self::C, Self::D];
+
+    const fn bit(self) -> u8 {
+        1 << self.channel()
+    }
+
     const fn channel(self) -> u8 {
         match self {
             Self::A => 0,
@@ -105,31 +117,49 @@ struct MotorGateState {
     owner: Option<WheelOwner>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct FxPickup {
     acquired: bool,
-    /// Ordered-feedback window for our own outstanding values: low, high, latest.
-    pending: Option<(u8, u8, u8)>,
+    // Replies can arrive out of order, even after djay reports the newest value.
+    recent_until_ms: [u64; 128],
+}
+
+impl Default for FxPickup {
+    fn default() -> Self {
+        Self {
+            acquired: false,
+            recent_until_ms: [0; 128],
+        }
+    }
 }
 
 impl FxPickup {
-    fn observe(&mut self, old: Option<u8>, value: Option<u8>, physical: Option<u8>) {
-        if let Some((low, high, latest)) = self.pending {
-            if value == Some(latest) {
-                self.pending = None;
-            } else if value.is_some_and(|value| !(low..=high).contains(&value)) {
-                *self = Self::default();
-            }
-        } else if value != old
+    const ECHO_WINDOW_MS: u64 = 100;
+
+    fn observe(&mut self, old: Option<u8>, value: Option<u8>, physical: Option<u8>, now: Duration) {
+        let now_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+        if value
+            .and_then(|value| self.recent_until_ms.get(usize::from(value)))
+            .is_some_and(|&until| now_ms < until)
+        {
+            return;
+        }
+        if value != old
             && value
                 .zip(physical)
                 .is_none_or(|(value, physical)| value.abs_diff(physical) > 1)
         {
-            self.acquired = false;
+            *self = Self::default();
         }
     }
 
-    fn accepts(&mut self, previous: Option<u8>, value: u8, software: Option<u8>) -> bool {
+    fn accepts(
+        &mut self,
+        previous: Option<u8>,
+        value: u8,
+        software: Option<u8>,
+        now: Duration,
+    ) -> bool {
         let Some(software) = software else {
             return false;
         };
@@ -140,10 +170,30 @@ impl FxPickup {
                 });
         }
         if self.acquired {
-            let (low, high, _) = self.pending.unwrap_or((software, software, software));
-            self.pending = Some((low.min(value), high.max(value), value));
+            let now_ms = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+            self.recent_until_ms[usize::from(value)] = now_ms.saturating_add(Self::ECHO_WINDOW_MS);
         }
         self.acquired
+    }
+}
+
+use crate::args::FxRetarget;
+
+#[derive(Default)]
+struct FxSync {
+    startup_pending: [bool; 2],
+    awaiting_profile: bool,
+    retarget: FxRetarget,
+}
+
+impl FxSync {
+    fn new(backend: crate::midi_transport::Backend, profile: Option<&Djay6Profile>) -> Self {
+        let assignable = profile.is_some_and(|profile| profile.assignable);
+        Self {
+            startup_pending: [assignable; 2],
+            awaiting_profile: assignable && backend == crate::midi_transport::Backend::Bloop,
+            retarget: profile.map_or(FxRetarget::Pickup, |profile| profile.fx_retarget),
+        }
     }
 }
 
@@ -152,7 +202,7 @@ struct Translator {
     decks: [Deck; 2],
     shifted: [bool; 2],
     pads: [PadMode; 2],
-    fx: [Deck; 2],
+    fx: [u8; 2],
     quick: [bool; 4],
     vinyl: [bool; 2],
     mode_vinyl: [[Option<bool>; 2]; 2],
@@ -185,14 +235,18 @@ struct Translator {
     mixer_positions: [Option<u8>; 16],
     delivered_mixer: [Option<u8>; 16],
     fx_positions: [[Option<u8>; 4]; 2],
+    fx_sync: FxSync,
     fx_values: [[Option<u8>; 6]; 4],
-    fx_pickup: [[FxPickup; 6]; 2],
+    fx_revisions: [[u64; 6]; 4],
+    fx_pickup: Box<[[FxPickup; 6]]>,
     fx_browse_anchors: [[Option<u8>; 3]; 2],
     eq_selecting: bool,
     thru: [Option<bool>; 4],
     core_midi_addresses: bool,
     stem_fx_slot: [Option<u8>; 2],
     stem_fx_layout: [Option<usize>; 4],
+    djay6_mixer: Option<djay6::Mixer>,
+    settings: settings::Settings,
 }
 
 impl Default for Translator {
@@ -202,7 +256,7 @@ impl Default for Translator {
             decks: [Deck::A, Deck::B],
             shifted: [false; 2],
             pads: [PadMode::Hotcue; 2],
-            fx: [Deck::A, Deck::B],
+            fx: [Deck::A.bit(), Deck::B.bit()],
             quick: [true, false, false, false],
             vinyl: [true; 2],
             mode_vinyl: [[None; 2]; 2],
@@ -235,14 +289,18 @@ impl Default for Translator {
             mixer_positions: [None; 16],
             delivered_mixer: [None; 16],
             fx_positions: [[None; 4]; 2],
+            fx_sync: FxSync::default(),
             fx_values: [[None; 6]; 4],
-            fx_pickup: [[FxPickup::default(); 6]; 2],
+            fx_revisions: [[0; 6]; 4],
+            fx_pickup: vec![[FxPickup::default(); 6]; 4].into_boxed_slice(),
             fx_browse_anchors: [[None; 3]; 2],
             eq_selecting: false,
             thru: [None; 4],
             core_midi_addresses: true,
             stem_fx_slot: [None; 2],
             stem_fx_layout: [None; 4],
+            djay6_mixer: None,
+            settings: settings::Settings::default(),
         }
     }
 }
@@ -257,34 +315,91 @@ pub struct FullBridge {
     messages: Vec<[u8; 3]>,
     screens: screens::Output,
     platter_telemetry: platter_telemetry::Telemetry,
+    osc: Option<feedback::osc::Listener>,
+    loop_refresh: Option<loop_refresh::Refresh>,
+}
+
+pub struct Djay6Profile {
+    pub osc_port: Option<std::num::NonZeroU16>,
+    pub refresh_loop_size: bool,
+    pub assignable: bool,
+    pub(crate) fx_retarget: FxRetarget,
+    pub fx_config: Option<std::path::PathBuf>,
+}
+
+pub fn validate_djay6_fx_config(path: &std::path::Path) -> anyhow::Result<()> {
+    djay6::validate_config(path)
 }
 
 impl FullBridge {
+    pub fn drain_fx_config(&mut self) {
+        if let Some(mixer) = &mut self.translator.djay6_mixer {
+            mixer.drain_config();
+        }
+    }
+
     pub fn new(
         screens: screens::Output,
         jog_config: jog::Config,
         backend: crate::midi_transport::Backend,
         capture: crate::midi_capture::Handle,
         feedback_input: Option<feedback::FeedbackInput>,
+        djay6: Option<&Djay6Profile>,
     ) -> anyhow::Result<Self> {
         jog_config.validate()?;
+        let port = backend.port_name().unwrap_or(match djay6 {
+            Some(profile) if profile.assignable => crate::midi::DJAY6_ASSIGNABLE_PORT_NAME,
+            Some(_) => crate::midi::DJAY6_PORT_NAME,
+            None => mapping::PORT_NAME,
+        });
+        let osc = djay6.and_then(|profile| profile.osc_port).and_then(|port| {
+            match feedback::osc::Listener::bind(port.get()) {
+                Ok(listener) => Some(listener),
+                Err(error) => {
+                    warn!(%port, %error, "DJAY6_OSC_BIND_FAILED: continuing without OSC");
+                    None
+                }
+            }
+        });
         // Djay can return initial state as soon as the source appears.
         let feedback_input = match feedback_input {
             Some(input) => input,
-            None => {
-                feedback::FeedbackInput::with_backend(mapping::PORT_NAME, backend, capture.clone())?
-            }
+            None => feedback::FeedbackInput::with_backend(
+                port,
+                backend,
+                djay6.is_some_and(|profile| profile.assignable),
+                capture.clone(),
+            )?,
         };
-        let connection = crate::midi_transport::output(backend, mapping::PORT_NAME, capture)?;
-        info!(port = mapping::PORT_NAME, "MIDI_FULL_READY");
+        let connection = crate::midi_transport::output(backend, port, capture)?;
+        info!(port, "MIDI_FULL_READY");
+        if djay6.is_none() {
+            info!("END_WARNING_UNAVAILABLE: no verified Djay remaining-time/end-warning output");
+        }
+        let loop_refresh = (osc.is_some()
+            && djay6.is_some_and(|profile| profile.refresh_loop_size))
+        .then(loop_refresh::Refresh::default);
         Ok(Self {
             feedback_input,
             feedback: feedback::FeedbackState::default(),
             connection,
             translator: Translator {
                 jog_config,
+                settings: settings::Settings::load(
+                    djay6
+                        .filter(|profile| profile.assignable)
+                        .and_then(|profile| profile.fx_config.as_ref())
+                        .map(|path| path.with_extension("deck-fx-selection.json")),
+                )?,
                 vinyl: [jog_config.vinyl_enabled_at_startup; 2],
                 core_midi_addresses: backend == crate::midi_transport::Backend::CoreMidi,
+                fx_sync: FxSync::new(backend, djay6),
+                djay6_mixer: djay6
+                    .map(|profile| {
+                        djay6::Mixer::with_config(profile.assignable, profile.fx_config.as_deref())
+                            .map(|mixer| mixer.with_menus(screens.allows_menus(backend)))
+                    })
+                    .transpose()?,
                 ..Translator::default()
             },
             raw: raw::Parser::new()?,
@@ -292,22 +407,50 @@ impl FullBridge {
             messages: Vec::with_capacity(160),
             screens,
             platter_telemetry: platter_telemetry::Telemetry::default(),
+            osc,
+            loop_refresh,
         })
     }
 
     pub fn drain_feedback(&mut self, now: Duration) -> anyhow::Result<(usize, usize)> {
         let received = self.feedback_input.drain(&mut self.feedback, now)?;
+        let mut osc = feedback::osc::Drain::default();
+        if let Some(listener) = &self.osc {
+            match listener.drain(&mut self.feedback.info) {
+                Ok(observed) => osc = observed,
+                Err(error) => {
+                    warn!(%error, "DJAY6_OSC_RECEIVE_FAILED: continuing without OSC");
+                    self.osc = None;
+                    if let Some(mut refresh) = self.loop_refresh.take() {
+                        refresh.cancel();
+                    }
+                    for deck in 0..4 {
+                        osc.changed |= self.feedback.info.set_selected_loop_size(deck, None);
+                    }
+                }
+            }
+        }
         self.messages.clear();
         self.translator
             .sync_front_panel(&self.feedback, &mut self.messages)?;
+        self.translator.sync_fx_snapshots(
+            self.translator.fx,
+            self.translator.fx_positions,
+            &mut self.messages,
+        );
         let tempo_warning_changed = self.translator.update_tempo_pickup(&self.feedback, now);
         self.translator.observe_jog(None, now, &mut self.messages)?;
         let playback = self.translator.playback_state();
         self.translator
             .motorized_bend(None, playback, &mut self.messages)?;
         self.translator.log_motor_gate_changes(&self.feedback);
+        if let Some(refresh) = &mut self.loop_refresh
+            && let Some(message) = refresh.step(now, &self.feedback, &osc, &self.translator.fx_sync)
+        {
+            self.messages.push(message);
+        }
         let sent = self.send_messages(now)?;
-        if received != 0 || tempo_warning_changed {
+        if received != 0 || tempo_warning_changed || osc.changed {
             self.screens
                 .refresh(screens::pages(&self.translator, &self.feedback));
         }
@@ -345,7 +488,7 @@ impl FullBridge {
             )
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn ni_decks_active(&self) -> anyhow::Result<bool> {
         self.screens
             .control()
@@ -379,7 +522,25 @@ impl FullBridge {
             self.controls
                 .extend(events.iter().filter_map(Control::from_event));
         }
+        if self.controls.iter().any(|control| match control {
+            Control::Encoder(name, _) | Control::Button(name, true) => {
+                side_name(name).is_some_and(|(_, action)| {
+                    matches!(action, "loop_encoder" | "loop_encoder_press" | "play")
+                })
+            }
+            _ => false,
+        }) && let Some(mut refresh) = self.loop_refresh.take()
+        {
+            refresh.cancel();
+        }
         self.messages.clear();
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.screens.ni_decks && self.translator.djay6_mixer.is_some() {
+            let active = self.ni_decks_active();
+            self.translator
+                .set_menu_availability(matches!(active, Ok(true)));
+            active?;
+        }
         self.translator.report(
             &self.controls,
             report,
@@ -438,6 +599,9 @@ impl FullBridge {
     }
 
     pub fn finish(&mut self) -> anyhow::Result<()> {
+        if let Some(mut refresh) = self.loop_refresh.take() {
+            refresh.cancel();
+        }
         self.messages.clear();
         self.translator.release_all(&mut self.messages);
         let mut result = Ok(());
@@ -479,7 +643,7 @@ impl Translator {
                     .context("full button payload must have 22 bytes")
             })
             .transpose()?;
-        self.translate(controls, buttons, output)?;
+        self.translate_with_feedback(controls, buttons, Some(feedback), output)?;
         self.update_tempo_pickup(feedback, now);
         let playback = self.playback_state();
         self.motorized_bend(Some(report), playback, output)?;
@@ -512,7 +676,7 @@ impl Translator {
         colors: &leds::LedConfig,
         input_fresh: bool,
     ) -> [s4mk3_hid_midi_bridge::screens::DeckOutput; 2] {
-        use s4mk3_hid_midi_bridge::screens::DeckOutput;
+        use s4mk3_hid_midi_bridge::screens::{DeckOutput, DeckRing};
         let playback = self.playback_state();
         std::array::from_fn(|side| {
             let deck = usize::from(self.decks[side].channel());
@@ -537,9 +701,23 @@ impl Translator {
                         feedback.playing[deck] == Some(true)
                     },
                 ring: eligible.then(|| {
-                    colors.deck_colors[deck]
-                        .base()
-                        .saturating_add(colors.palette_active_intensity)
+                    let intensity = colors.palette_active_intensity;
+                    let flash = output::track_end_ring_color(colors, feedback, deck, self.jog_now)
+                        .or_else(|| {
+                            // Loop flash is verified only for the native Mac profile.
+                            (cfg!(target_os = "macos")
+                                && self.core_midi_addresses
+                                && output::loop_ring_active(colors, feedback, deck))
+                            .then_some(colors.loop_color)
+                        });
+                    flash.map_or_else(
+                        || {
+                            DeckRing::Steady(
+                                colors.deck_colors[deck].base().saturating_add(intensity),
+                            )
+                        },
+                        |color| DeckRing::Flash(color.base().saturating_add(intensity)),
+                    )
                 }),
             }
         })
@@ -688,7 +866,7 @@ impl Translator {
             decks: self.decks.map(|deck| usize::from(deck.channel())),
             shifted: self.shifted,
             pads: self.pads,
-            fx: self.fx.map(|deck| usize::from(deck.channel())),
+            fx: self.fx,
             quick: self.quick,
             vinyl: self.vinyl,
             motor_enabled: self.motor_enabled,
@@ -712,11 +890,12 @@ impl Translator {
             tempo_indication: self.tempo_gesture.map(tempo_pickup::Gesture::indication),
             move_selecting: self.move_selecting,
             eq_selecting: self.eq_selecting,
+            djay6_mixer: self.djay6_led_state(),
             stem_fx_slot: self.stem_fx_slot,
             fx_positions: self.fx_positions,
-            fx_acquired: self
-                .fx_pickup
-                .map(|strip| strip.map(|pickup| pickup.acquired)),
+            fx_acquired: std::array::from_fn(|deck| {
+                std::array::from_fn(|slot| self.fx_pickup[deck][slot].acquired)
+            }),
         }
     }
 
@@ -754,6 +933,16 @@ impl Translator {
         buttons: Option<&[u8; 22]>,
         output: &mut Vec<[u8; 3]>,
     ) -> anyhow::Result<()> {
+        self.translate_with_feedback(controls, buttons, None, output)
+    }
+
+    fn translate_with_feedback(
+        &mut self,
+        controls: &[Control],
+        buttons: Option<&[u8; 22]>,
+        feedback: Option<&feedback::FeedbackState>,
+        output: &mut Vec<[u8; 3]>,
+    ) -> anyhow::Result<()> {
         let previous_fx = self.fx_positions;
         let previous_targets = self.fx;
         let previous_shift = self.shifted;
@@ -762,32 +951,30 @@ impl Translator {
         // All releases precede selectors; selectors precede new presses/movement.
         // Thus descriptor item order cannot choose a simultaneous Shift+Play route.
         self.release_inputs(controls, output);
-        if pressed(controls, "mixer_fx_filter") && !self.held.contains_key("mixer_fx_filter") {
+        let settings_side = self.settings_input(controls, feedback, output);
+        if self.djay6_mixer.is_none()
+            && pressed(controls, "mixer_fx_filter")
+            && !self.held.contains_key("mixer_fx_filter")
+        {
             self.eq_selecting = !self.eq_selecting;
             self.held.insert("mixer_fx_filter", Vec::new());
         }
         self.selectors(controls, output);
-        for (side, previous) in previous_targets.into_iter().enumerate() {
-            if self.fx[side] != previous {
-                self.fx_pickup[side] = [FxPickup::default(); 6];
-            }
-            if self.fx[side] != previous || self.shifted[side] != previous_shift[side] {
-                self.fx_browse_anchors[side] = std::array::from_fn(|slot| previous_fx[side][slot]);
-            }
-        }
+        let menu_side = self.use_fx_menu(controls, feedback, output);
+        self.rebase_fx(previous_targets, previous_shift, previous_fx);
         self.move_selection(controls);
-        // Preview must be held before a simultaneous Browse turn, regardless
-        // of the descriptor's item order.
-        for control in controls {
-            if let Control::Button(name, true) = control
-                && is_preview(name)
-            {
-                self.press(name, output)?;
-            }
-        }
+        self.press_preview_first(controls, output)?;
         if let Some(payload) = buttons {
             self.front_panel(payload, output)?;
         }
+        let mut snapshot = self.fx_positions;
+        for side in 0..2 {
+            if self.shifted[side] {
+                snapshot[side][..3].copy_from_slice(&previous_fx[side][..3]);
+            }
+        }
+        let synced = self.sync_fx_snapshots(previous_targets, snapshot, output);
+        self.sync_joined_fx_slots(previous_targets, controls, feedback, output);
         for control in controls {
             match *control {
                 Control::Button(name, true) => self.press(name, output)?,
@@ -805,25 +992,36 @@ impl Translator {
                         .round()
                         .to_u8()
                         .context("quantize MIDI CC")?;
+                    if let Some((binding, _)) = routes.first()
+                        && let Some(side) = fx_strip_input(name).map(|(side, _)| side)
+                        && binding.kind == Kind::Absolute
+                        && binding.number % 8 < 3
+                        && self.shifted[side]
+                    {
+                        self.browse_fx(
+                            side,
+                            usize::from(binding.number % 8),
+                            value,
+                            feedback,
+                            output,
+                        )?;
+                        continue;
+                    }
                     for (binding, channel) in routes {
                         if binding.kind == Kind::Absolute
                             && !(channel == 4 && (4..20).contains(&binding.number))
                         {
-                            if let Some(side) = name
-                                .strip_prefix("fx1_")
-                                .map(|_| 0)
-                                .or_else(|| name.strip_prefix("fx2_").map(|_| 1))
-                            {
+                            if let Some((side, _)) = fx_strip_input(name) {
                                 let slot = usize::from(binding.number % 8);
                                 let knob = if slot < 3 { slot } else { 3 };
-                                if slot < 3 && self.shifted[side] {
-                                    self.browse_fx(side, slot, value, output)?;
+                                if synced[usize::from(channel)][slot] {
                                     continue;
                                 }
-                                if !self.fx_pickup[side][slot].accepts(
+                                if !self.fx_pickup[usize::from(channel)][slot].accepts(
                                     previous_fx[side][knob],
                                     value,
                                     self.fx_values[usize::from(channel)][slot],
+                                    self.jog_now,
                                 ) {
                                     continue;
                                 }
@@ -833,6 +1031,11 @@ impl Translator {
                     }
                 }
                 Control::Encoder(name, delta) => {
+                    if settings_side.or(menu_side).is_some_and(|side| {
+                        matches!(side_name(name), Some((owner, "move_encoder" | "loop_encoder")) if owner == side)
+                    }) {
+                        continue;
+                    }
                     self.encoder(name, delta, output)?;
                 }
                 Control::Jog(name, delta) => {
@@ -841,6 +1044,129 @@ impl Translator {
             }
         }
         self.emit_mixer(output)
+    }
+
+    fn rebase_fx(
+        &mut self,
+        previous_targets: [u8; 2],
+        previous_shift: [bool; 2],
+        previous_fx: [[Option<u8>; 4]; 2],
+    ) {
+        for (side, previous) in previous_targets.into_iter().enumerate() {
+            for deck in Deck::ALL {
+                if (self.fx[side] ^ previous) & deck.bit() != 0 {
+                    self.fx_pickup[usize::from(deck.channel())] = [FxPickup::default(); 6];
+                }
+            }
+            if self.fx[side] != previous || self.shifted[side] != previous_shift[side] {
+                self.fx_browse_anchors[side] = std::array::from_fn(|slot| previous_fx[side][slot]);
+            }
+        }
+    }
+
+    fn sync_fx_snapshots(
+        &mut self,
+        previous_targets: [u8; 2],
+        snapshot: [[Option<u8>; 4]; 2],
+        output: &mut Vec<[u8; 3]>,
+    ) -> [[bool; 6]; 4] {
+        let mut synced = [[false; 6]; 4];
+        if !self.front_panel_ready || self.fx_sync.awaiting_profile {
+            return synced;
+        }
+        for side in 0..2 {
+            if snapshot[side].iter().all(Option::is_none) {
+                continue;
+            }
+            let targets = if self.fx_sync.startup_pending[side] {
+                self.fx[side]
+            } else if self.fx_sync.retarget == FxRetarget::Takeover {
+                self.fx[side] & !previous_targets[side]
+            } else {
+                0
+            };
+            for deck in Deck::ALL
+                .into_iter()
+                .filter(|deck| targets & deck.bit() != 0)
+            {
+                let channel = deck.channel();
+                for (slot, cc) in catalog::FX_SNAPSHOT_CC.into_iter().enumerate() {
+                    if let Some(value) = snapshot[side][slot.min(3)] {
+                        output.push([0xb0 | channel, cc, value]);
+                        synced[usize::from(channel)][slot] = true;
+                        self.fx_pickup[usize::from(channel)][slot] = FxPickup::default();
+                    }
+                }
+            }
+            self.fx_sync.startup_pending[side] = false;
+        }
+        synced
+    }
+
+    fn sync_joined_fx_slots(
+        &self,
+        previous_targets: [u8; 2],
+        controls: &[Control],
+        feedback: Option<&feedback::FeedbackState>,
+        output: &mut Vec<[u8; 3]>,
+    ) {
+        let Some(feedback) = feedback.filter(|_| {
+            !self.fx_sync.awaiting_profile && self.fx_sync.retarget == FxRetarget::Takeover
+        }) else {
+            return;
+        };
+        let new_press = |side, action| {
+            controls.iter().any(|control| {
+                matches!(*control, Control::Button(name, true)
+                    if side_name(name).or_else(|| fx_strip_input(name)) == Some((side, action))
+                        && !self.held.contains_key(name))
+            })
+        };
+        let active = |deck: Deck, number: u8| {
+            feedback.notes[usize::from(deck.channel())][usize::from(number)].map(|value| value != 0)
+        };
+        for (side, bindings) in [catalog::FX_LEFT_BINDINGS, catalog::FX_RIGHT_BINDINGS]
+            .into_iter()
+            .enumerate()
+        {
+            let joined = self.fx[side] & !previous_targets[side];
+            if joined == 0 || new_press(side, "fx_on") {
+                continue;
+            }
+            let staying = self.fx[side] & previous_targets[side];
+            // The aggregate FX action can toggle slot 1. Use individual slot actions instead.
+            for (canonical, binding) in catalog::FX_LEFT_BINDINGS[1..4].iter().zip(&bindings[1..4])
+            {
+                if new_press(side, binding.input) {
+                    continue;
+                }
+                let state = |deck| active(deck, canonical.number);
+                let mut states = Deck::ALL
+                    .into_iter()
+                    .filter(|deck| staying & deck.bit() != 0)
+                    .map(state);
+                let Some(Some(desired)) = states.next() else {
+                    continue;
+                };
+                if !states.all(|value| value == Some(desired)) {
+                    continue;
+                }
+                for deck in Deck::ALL
+                    .into_iter()
+                    .filter(|deck| joined & deck.bit() != 0)
+                {
+                    let address = Address {
+                        channel: deck.channel(),
+                        number: binding.number,
+                    };
+                    if state(deck) == Some(!desired)
+                        && !self.held.values().flatten().any(|held| *held == address)
+                    {
+                        pulse(address, output);
+                    }
+                }
+            }
+        }
     }
 
     fn update_tempo_pickup(&mut self, feedback: &feedback::FeedbackState, now: Duration) -> bool {
@@ -860,6 +1186,7 @@ impl Translator {
     fn release_inputs(&mut self, controls: &[Control], output: &mut Vec<[u8; 3]>) {
         for control in controls {
             if let Control::Button(name, false) = control {
+                self.djay6_release(name, output);
                 if let Some((side, "wheel_touch")) = side_name(name)
                     && let Some(owner) = &mut self.wheels[side]
                     && (owner.coasting
@@ -885,6 +1212,7 @@ impl Translator {
         side: usize,
         slot: usize,
         value: u8,
+        feedback: Option<&feedback::FeedbackState>,
         output: &mut Vec<[u8; 3]>,
     ) -> anyhow::Result<()> {
         // Four MIDI position units per effect retain sub-step movement
@@ -892,15 +1220,48 @@ impl Translator {
         let anchor = self.fx_browse_anchors[side][slot].get_or_insert(value);
         let steps = (i32::from(value) - i32::from(*anchor)) / 4;
         *anchor = u8::try_from(i32::from(*anchor) + steps * 4)?;
-        self.fx_pickup[side][slot] = FxPickup::default();
-        relative(
-            Address {
-                channel: self.fx[side].channel() + 8,
-                number: catalog::FX_BROWSE_BINDINGS[slot].number,
-            },
-            steps,
-            output,
-        )
+        for deck in Deck::ALL
+            .into_iter()
+            .filter(|deck| self.fx[side] & deck.bit() != 0)
+        {
+            let channel = usize::from(deck.channel());
+            if self.settings.favorites {
+                if let Some(index) = feedback.and_then(|f| f.favorites[channel][slot].step(steps)) {
+                    self.fx_pickup[channel][slot] = FxPickup::default();
+                    pulse(
+                        favorites::command(channel, slot, index, self.core_midi_addresses),
+                        output,
+                    );
+                }
+                continue;
+            }
+            self.fx_pickup[channel][slot] = FxPickup::default();
+            relative(
+                Address {
+                    channel: deck.channel() + 8,
+                    number: catalog::FX_BROWSE_BINDINGS[slot].number,
+                },
+                steps,
+                output,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn press_preview_first(
+        &mut self,
+        controls: &[Control],
+        output: &mut Vec<[u8; 3]>,
+    ) -> anyhow::Result<()> {
+        // Preview must be held before a simultaneous Browse turn.
+        for control in controls {
+            if let Control::Button(name, true) = control
+                && is_preview(name)
+            {
+                self.press(name, output)?;
+            }
+        }
+        Ok(())
     }
 
     fn move_selection(&mut self, controls: &[Control]) {
@@ -930,6 +1291,21 @@ impl Translator {
                 return Ok(());
             }
             let channel = self.decks[side].channel();
+            let deck = usize::from(channel);
+            let restore = self.jump_sizes[deck].and_then(|index| {
+                catalog::jump_restore_binding(index).or_else(|| {
+                    self.djay6_mixer
+                        .is_some()
+                        .then(|| index.checked_sub(feedback::info::JUMP_INTERVALS.len()))
+                        .flatten()
+                        .and_then(|extra| catalog::DJAY6_JUMP_RESTORES.get(extra).copied())
+                })
+            });
+            if self.djay6_mixer.is_some() && restore.is_none() {
+                // Jump using Djay's actual setting, even when feedback has not
+                // identified it. The one-beat override needs a known restore.
+                return relative(Address { channel, number: 2 }, delta, output);
+            }
             let one_beat = catalog::jump_restore_binding(3).context("one-beat size missing")?;
             pulse(
                 Address {
@@ -941,8 +1317,7 @@ impl Translator {
             // Djay coalesces repeated fixed-jump button pulses in one batch.
             // Its rotary consumes the full delta at the temporarily selected size.
             relative(Address { channel, number: 2 }, delta, output)?;
-            let deck = usize::from(channel);
-            if let Some(binding) = self.jump_sizes[deck].and_then(catalog::jump_restore_binding) {
+            if let Some(binding) = restore {
                 pulse(
                     Address {
                         channel,
@@ -1009,7 +1384,7 @@ impl Translator {
     }
 
     fn selectors(&mut self, controls: &[Control], output: &mut Vec<[u8; 3]>) {
-        for (side, prefix) in [(0, "left"), (1, "right")] {
+        for side in 0..2 {
             let old_shift = self.shifted[side];
             let old_grid = self.grid[side];
             let old_vinyl = self.vinyl[side];
@@ -1034,30 +1409,14 @@ impl Translator {
             {
                 self.residuals[side] = 0.0;
             }
-            for (name, deck) in [
-                ("left_deck_switch_a", Deck::A),
-                ("left_deck_switch_c", Deck::C),
-                ("right_deck_switch_b", Deck::B),
-                ("right_deck_switch_d", Deck::D),
-            ] {
-                if name.starts_with(prefix) && pressed(controls, name) {
-                    self.decks[side] = deck;
-                    if self.wheels[side].is_none() {
-                        self.residuals[side] = 0.0;
-                    }
-                    let binding = catalog::deck_selection_binding(deck.channel().saturating_add(1));
-                    if let Some(binding) = binding {
-                        pulse(
-                            Address {
-                                channel: 5,
-                                number: binding.number,
-                            },
-                            output,
-                        );
+            if !self.settings_chords_enabled() {
+                for (name, deck) in settings::BUTTONS[side] {
+                    if pressed(controls, name) {
+                        self.select_deck(side, deck, output);
                     }
                 }
             }
-            self.select_pad_mode(side, controls);
+            self.select_pad_mode(side, controls, output);
             for (name, motor) in [
                 (
                     if side == 0 {
@@ -1095,9 +1454,26 @@ impl Translator {
             self.wheel_touch(side, controls, output);
         }
         self.fx_targets(controls, output);
+        self.djay6_mixer_presses(controls, output);
     }
 
-    fn select_pad_mode(&mut self, side: usize, controls: &[Control]) {
+    fn select_deck(&mut self, side: usize, deck: Deck, output: &mut Vec<[u8; 3]>) {
+        self.decks[side] = deck;
+        if self.wheels[side].is_none() {
+            self.residuals[side] = 0.0;
+        }
+        if let Some(binding) = catalog::deck_selection_binding(deck.channel().saturating_add(1)) {
+            pulse(
+                Address {
+                    channel: 5,
+                    number: binding.number,
+                },
+                output,
+            );
+        }
+    }
+
+    fn select_pad_mode(&mut self, side: usize, controls: &[Control], output: &mut Vec<[u8; 3]>) {
         for (suffix, mode) in [
             ("hotcue_mode", PadMode::Hotcue),
             ("samples_mode", PadMode::Samples),
@@ -1107,6 +1483,12 @@ impl Translator {
                 matches!(input, Control::Button(name, true) if side_name(name) == Some((side, suffix)))
             }) && !self.held.contains_key(name)
             {
+                if self.djay6_mixer.is_some() && mode == PadMode::Hotcue && self.pads[side] == PadMode::Hotcue {
+                    pulse(Address {
+                        channel: self.decks[side].channel(),
+                        number: catalog::DJAY6_MAGIC.number,
+                    }, output);
+                }
                 let enter_routing = suffix == "stems_mode"
                     && self.pads[side] == PadMode::Stems
                     && self.stem_fx_slot[side].is_none();
@@ -1204,13 +1586,17 @@ impl Translator {
                 "mixer_ch4_fx_select",
             ),
         ] {
-            if pressed(controls, fx1) {
-                self.fx[0] = deck;
+            for (side, button) in [fx1, fx2].into_iter().enumerate() {
+                if pressed(controls, button) && !self.held.contains_key(button) {
+                    self.held.insert(button, Vec::new());
+                    self.fx[1 - side] &= !deck.bit();
+                    self.fx[side] ^= deck.bit();
+                }
             }
-            if pressed(controls, fx2) {
-                self.fx[1] = deck;
-            }
-            if pressed(controls, quick) && !self.held.contains_key(quick) {
+            if self.djay6_mixer.is_none()
+                && pressed(controls, quick)
+                && !self.held.contains_key(quick)
+            {
                 self.held.insert(quick, Vec::new());
                 if choosing_eq {
                     if self.eq_selecting {
@@ -1228,6 +1614,15 @@ impl Translator {
                     *armed = !*armed;
                 }
             }
+        }
+    }
+
+    fn fx_routes(&self, side: usize, binding: Binding, routes: &mut Vec<(Binding, u8)>) {
+        for deck in Deck::ALL
+            .into_iter()
+            .filter(|deck| self.fx[side] & deck.bit() != 0)
+        {
+            routes.push((binding, channel(binding, deck, self.shifted[side])));
         }
     }
 
@@ -1258,10 +1653,7 @@ impl Translator {
                     catalog::FX_RIGHT_BINDINGS
                 };
                 for binding in fx.iter().filter(|binding| binding.input == suffix) {
-                    routes.push((
-                        *binding,
-                        channel(*binding, self.fx[side], self.shifted[side]),
-                    ));
+                    self.fx_routes(side, *binding, &mut routes);
                 }
                 for binding in catalog::DECK_BINDINGS
                     .iter()
@@ -1276,21 +1668,14 @@ impl Translator {
                     }
                 }
             }
-        } else if let Some((strip, suffix)) = name
-            .strip_prefix("fx1_")
-            .map(|s| (0, s))
-            .or_else(|| name.strip_prefix("fx2_").map(|s| (1, s)))
-        {
+        } else if let Some((strip, suffix)) = fx_strip_input(name) {
             let bindings = if strip == 0 {
                 catalog::FX_LEFT_BINDINGS
             } else {
                 catalog::FX_RIGHT_BINDINGS
             };
             for binding in bindings.iter().filter(|binding| binding.input == suffix) {
-                routes.push((
-                    *binding,
-                    channel(*binding, self.fx[strip], self.shifted[strip]),
-                ));
+                self.fx_routes(strip, *binding, &mut routes);
             }
         } else {
             for binding in catalog::MIXER_BINDINGS
@@ -1366,7 +1751,10 @@ impl Translator {
     }
 
     fn press(&mut self, name: &'static str, output: &mut Vec<[u8; 3]>) -> anyhow::Result<()> {
-        if self.held.contains_key(name) || self.press_stem_fx(name, output)? {
+        if self.held.contains_key(name)
+            || self.djay6_deck_press(name, output)
+            || self.press_stem_fx(name, output)?
+        {
             return Ok(());
         }
         if side_name(name).is_some_and(|(_, suffix)| suffix == catalog::MUTE_FX_BINDING.input) {
@@ -1462,6 +1850,10 @@ impl Translator {
 
     fn release_all(&mut self, output: &mut Vec<[u8; 3]>) {
         self.eq_selecting = false;
+        self.settings.reset_gestures();
+        if let Some(mixer) = &mut self.djay6_mixer {
+            mixer.reset_gestures();
+        }
         self.wheels = [None; 2];
         self.touch_decks = [None; 2];
         self.platter_scratch = [None; 2];
@@ -1596,19 +1988,29 @@ impl Translator {
                 && feedback.internal[deck] == Some(true)
                 && feedback.thru[deck] != Some(true)
         });
-        for side in 0..2 {
-            let deck = usize::from(self.fx[side].channel());
-            for slot in 0..6 {
-                self.fx_pickup[side][slot].observe(
-                    self.fx_values[deck][slot],
-                    feedback.fx_values[deck][slot],
-                    self.fx_positions[side][if slot < 3 { slot } else { 3 }],
-                );
+        for (deck, pickup) in self.fx_pickup.iter_mut().enumerate() {
+            if let Some(side) = self.fx.iter().position(|mask| mask & (1 << deck) != 0) {
+                for (slot, state) in pickup.iter_mut().enumerate() {
+                    if self.fx_revisions[deck][slot] == feedback.fx_revisions[deck][slot] {
+                        continue;
+                    }
+                    state.observe(
+                        self.fx_values[deck][slot],
+                        feedback.fx_values[deck][slot],
+                        self.fx_positions[side][slot.min(3)],
+                        self.jog_now,
+                    );
+                }
             }
         }
         self.fx_values = feedback.fx_values;
+        self.fx_revisions = feedback.fx_revisions;
         for deck in 0..4 {
-            let selected = feedback.info.jump_index(deck);
+            let selected = if self.djay6_mixer.is_some() {
+                feedback.info.jump_restore_index(deck)
+            } else {
+                feedback.info.jump_index(deck)
+            };
             self.jump_revision[deck] = feedback.info.jump_revision[deck];
             if let Some(revision) = self.jump_restore[deck] {
                 // The fixed jump reports one before the following restore.
@@ -1621,6 +2023,11 @@ impl Translator {
             } else {
                 self.jump_sizes[deck] = selected;
             }
+        }
+        // BLOOP playback alone can come from djay 5. Gate automatic FX and
+        // experimental loop writes until both kinds of feedback have arrived.
+        if feedback.assignable_fx_received && feedback.playback_received {
+            self.fx_sync.awaiting_profile = false;
         }
         if !self.front_panel_ready && feedback.playback_received {
             self.front_panel_ready = true;
@@ -1758,6 +2165,12 @@ impl Translator {
         }
         Ok(())
     }
+}
+
+fn fx_strip_input(name: &str) -> Option<(usize, &str)> {
+    name.strip_prefix("fx1_")
+        .map(|suffix| (0, suffix))
+        .or_else(|| name.strip_prefix("fx2_").map(|suffix| (1, suffix)))
 }
 
 const fn channel(binding: Binding, deck: Deck, shifted: bool) -> u8 {
@@ -2008,7 +2421,7 @@ mod tests {
             let name = *names.get(&button.name).context("EXT name missing")?;
             let mut state = Translator {
                 decks: [Deck::C, Deck::D],
-                fx: [Deck::D, Deck::C],
+                fx: [Deck::D.bit(), Deck::C.bit()],
                 quick: [false, true, false, false],
                 ..Translator::default()
             };
@@ -2125,7 +2538,7 @@ mod tests {
                 for mode in [PadMode::Hotcue, PadMode::Samples, PadMode::Stems] {
                     let state = Translator {
                         decks: [left, right],
-                        fx: (left, right).into(),
+                        fx: [left.bit(), right.bit()],
                         quick: [true; 4],
                         shifted: [shifted; 2],
                         pads: [mode; 2],
@@ -2587,8 +3000,8 @@ mod tests {
                 Control::Button("left_fx_2", true),
             ],
         )?;
-        // Then old ownership releases on A, while the new press targets C.
-        assert_eq!(output, [[0x80, 33, 0], [0x92, 34, 127]]);
+        // The old press releases only A; the new press reaches both group members.
+        assert_eq!(output, [[0x80, 33, 0], [0x90, 34, 127], [0x92, 34, 127]]);
         Ok(())
     }
 
@@ -3587,8 +4000,10 @@ mod tests {
                     .enumerate()
                 {
                     // Given a known physical position, independent FX target and Shift.
-                    let mut state = Translator::default();
-                    state.fx[side] = deck;
+                    let mut state = Translator {
+                        fx: std::array::from_fn(|strip| if strip == side { deck.bit() } else { 0 }),
+                        ..Translator::default()
+                    };
                     state.observe_analog(&[Control::Slider(name, 64.0 / 127.0)])?;
                     run(
                         &mut state,
@@ -3643,7 +4058,7 @@ mod tests {
         );
         assert_eq!(
             run(&mut state, &[Control::Slider("fx1_knob_1", 71.0 / 127.0)])?,
-            [[0xba, 32, 65]]
+            [[0xb8, 32, 65], [0xba, 32, 65]]
         );
         // Then releasing Shift permits repositioning; reholding starts a new origin.
         run(&mut state, &[Control::Button("left_shift", false)])?;
@@ -3651,12 +4066,12 @@ mod tests {
         run(&mut state, &[Control::Button("left_shift", true)])?;
         assert_eq!(
             run(&mut state, &[Control::Slider("fx1_knob_1", 1.0)])?,
-            [[0xba, 32, 95]]
+            [[0xb8, 32, 95], [0xba, 32, 95]]
         );
         assert!(run(&mut state, &[Control::Slider("fx1_knob_1", 1.0)])?.is_empty());
         assert_eq!(
             run(&mut state, &[Control::Slider("fx1_knob_1", 0.0)])?,
-            [[0xba, 32, 33]]
+            [[0xb8, 32, 33], [0xba, 32, 33]]
         );
         Ok(())
     }
@@ -3723,6 +4138,241 @@ mod tests {
     }
 
     #[test]
+    fn fx_startup_sends_sampled_positions_once_in_either_launch_order() -> anyhow::Result<()> {
+        let snapshot = [
+            Control::Slider("fx1_knob_1", 0.0),
+            Control::Slider("fx1_dry_wet", 0.5),
+            Control::Slider("fx2_knob_3", 1.0),
+        ];
+        for feedback_first in [false, true] {
+            let mut state = Translator {
+                fx_sync: FxSync {
+                    startup_pending: [true; 2],
+                    ..FxSync::default()
+                },
+                ..Translator::default()
+            };
+            let mut feedback = feedback::FeedbackState::default();
+            feedback.playback_received = true;
+            let mut output = Vec::new();
+            if feedback_first {
+                state.sync_front_panel(&feedback, &mut output)?;
+                assert!(
+                    state
+                        .sync_fx_snapshots(state.fx, state.fx_positions, &mut output)
+                        .iter()
+                        .flatten()
+                        .all(|sent| !sent)
+                );
+                output.extend(run(&mut state, &snapshot)?);
+            } else {
+                assert!(run(&mut state, &snapshot)?.is_empty());
+                state.sync_front_panel(&feedback, &mut output)?;
+                state.sync_fx_snapshots(state.fx, state.fx_positions, &mut output);
+            }
+            assert_eq!(
+                output,
+                [
+                    [0xb0, 104, 0],
+                    [0xb0, 107, 64],
+                    [0xb0, 108, 64],
+                    [0xb0, 109, 64],
+                    [0xb1, 106, 127],
+                ]
+            );
+            assert!(run(&mut state, &[])?.is_empty());
+            assert!(run(&mut state, &[Control::Slider("fx1_knob_2", 1.0)])?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fx_retarget_takeover_only_writes_changed_strip_to_new_target() -> anyhow::Result<()> {
+        for enabled in [false, true] {
+            let mut state = Translator {
+                front_panel_ready: true,
+                fx_sync: FxSync {
+                    retarget: if enabled {
+                        FxRetarget::Takeover
+                    } else {
+                        FxRetarget::Pickup
+                    },
+                    ..FxSync::default()
+                },
+                ..Translator::default()
+            };
+            state.observe_analog(&[
+                Control::Slider("fx1_knob_1", 0.25),
+                Control::Slider("fx1_dry_wet", 0.5),
+                Control::Slider("fx2_knob_1", 1.0),
+            ])?;
+            let retarget = [Control::Button("mixer_ch3_fx1", true)];
+            let expected: &[[u8; 3]] = if enabled {
+                &[
+                    [0xb2, 104, 32],
+                    [0xb2, 107, 64],
+                    [0xb2, 108, 64],
+                    [0xb2, 109, 64],
+                ]
+            } else {
+                &[]
+            };
+            assert_eq!(run(&mut state, &retarget)?, expected);
+            assert_eq!(state.fx, [Deck::A.bit() | Deck::C.bit(), Deck::B.bit()]);
+            assert!(run(&mut state, &retarget)?.is_empty());
+            run(&mut state, &[Control::Button("mixer_ch3_fx1", false)])?;
+            let left = [Control::Button("mixer_ch2_fx1", true)];
+            let right = [Control::Button("mixer_ch2_fx2", true)];
+            let left_writes: &[[u8; 3]] = if enabled {
+                &[
+                    [0xb1, 104, 32],
+                    [0xb1, 107, 64],
+                    [0xb1, 108, 64],
+                    [0xb1, 109, 64],
+                ]
+            } else {
+                &[]
+            };
+            assert_eq!(run(&mut state, &left)?, left_writes);
+            assert_eq!(state.fx, [Deck::A.bit() | Deck::B.bit() | Deck::C.bit(), 0]);
+            assert!(run(&mut state, &left)?.is_empty());
+            let right_writes: &[[u8; 3]] = if enabled { &[[0xb1, 104, 127]] } else { &[] };
+            assert_eq!(run(&mut state, &right)?, right_writes);
+            assert_eq!(state.fx, [Deck::A.bit() | Deck::C.bit(), Deck::B.bit()]);
+            assert!(run(&mut state, &retarget)?.is_empty());
+            assert_eq!(state.fx, [Deck::A.bit(), Deck::B.bit()]);
+            assert!(run(&mut state, &[])?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn joining_fx_strip_matches_slot_two_instead_of_master_toggle() -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx_sync: FxSync {
+                retarget: FxRetarget::Takeover,
+                ..FxSync::default()
+            },
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        feedback.notes[0][32..36].copy_from_slice(&[Some(127), Some(0), Some(127), Some(0)]);
+        feedback.notes[1][32..36].copy_from_slice(&[Some(0), Some(0), Some(0), Some(0)]);
+        let mut output = Vec::new();
+        state.translate_with_feedback(
+            &[Control::Button("mixer_ch2_fx1", true)],
+            None,
+            Some(&feedback),
+            &mut output,
+        )?;
+        assert_eq!(state.fx, [Deck::A.bit() | Deck::B.bit(), 0]);
+        assert_eq!(output, [[0x91, 34, 127], [0x81, 34, 0]]);
+        Ok(())
+    }
+
+    #[test]
+    fn fx_transfer_adopts_only_a_confirmed_receiving_slot_state() -> anyhow::Result<()> {
+        use Control::Button;
+        for (direction, reported, retarget, simultaneous_on, expected) in [
+            (
+                0,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Takeover,
+                false,
+                Some([0x91, 33, 127]),
+            ),
+            (
+                1,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Takeover,
+                false,
+                Some([0x90, 37, 127]),
+            ),
+            (
+                0,
+                [Some(0), Some(0), Some(0)],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), Some(0)],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), None],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), None, Some(127)],
+                FxRetarget::Takeover,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Pickup,
+                false,
+                None,
+            ),
+            (
+                0,
+                [Some(127), Some(0), Some(127)],
+                FxRetarget::Takeover,
+                true,
+                None,
+            ),
+        ] {
+            let mut state = Translator {
+                fx: [Deck::A.bit() | Deck::C.bit(), Deck::B.bit()],
+                fx_sync: FxSync {
+                    retarget,
+                    ..FxSync::default()
+                },
+                ..Translator::default()
+            };
+            let mut feedback = feedback::FeedbackState::default();
+            for (channel, value) in (0..3).zip(reported) {
+                if let Some(value) = value {
+                    feedback.apply(
+                        feedback::Message {
+                            status: 0x90 | channel,
+                            number: 33,
+                            value,
+                        },
+                        Duration::ZERO,
+                    );
+                }
+            }
+            let mut controls = vec![Button(["mixer_ch2_fx1", "mixer_ch1_fx2"][direction], true)];
+            if simultaneous_on {
+                controls.push(Button("left_fx_on", true));
+            }
+            let mut out = Vec::new();
+            state.translate_with_feedback(&controls, None, Some(&feedback), &mut out)?;
+            if simultaneous_on {
+                assert_eq!(out, [[0x90, 32, 127], [0x91, 32, 127], [0x92, 32, 127]]);
+            } else if let Some(press) = expected {
+                assert_eq!(out, [press, [press[0] & 0x8f, press[1], 0]]);
+            } else {
+                assert!(out.is_empty(), "{out:?}");
+            }
+            out.clear();
+            state.translate_with_feedback(&controls, None, Some(&feedback), &mut out)?;
+            assert!(out.is_empty(), "{out:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn fx_retarget_requires_pickup_but_feedback_lag_does_not_block_acquired_motion()
     -> anyhow::Result<()> {
         // Given a physical knob above C's confirmed software position.
@@ -3755,6 +4405,153 @@ mod tests {
         });
         state.sync_front_panel(&feedback, &mut Vec::new())?;
         assert!(run(&mut state, &[Control::Slider("fx1_knob_1", 0.3)])?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn grouped_fx_pickup_acquires_each_deck_independently() -> anyhow::Result<()> {
+        let mut state = Translator::default();
+        run(&mut state, &[Control::Button("mixer_ch3_fx1", true)])?;
+        state.observe_analog(&[Control::Slider("fx1_knob_1", 0.0)])?;
+        let mut feedback = feedback::FeedbackState::default();
+        feedback::Decoder::default().feed(&[0xb0, 32, 32, 0xb2, 32, 96], |message| {
+            feedback.apply(message, Duration::ZERO);
+        });
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        assert_eq!(
+            run(&mut state, &[Control::Slider("fx1_knob_1", 0.5)])?,
+            [[0xb0, 32, 64]]
+        );
+        assert_eq!(
+            run(&mut state, &[Control::Slider("fx1_knob_1", 1.0)])?,
+            [[0xb0, 32, 127], [0xb2, 32, 127]]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_sent_value_can_be_a_real_software_edit_after_the_echo_window() {
+        let mut pickup = FxPickup::default();
+        let start = Duration::from_millis(1);
+        assert!(pickup.accepts(Some(0), 4, Some(0), start));
+        assert!(pickup.accepts(Some(4), 9, Some(0), start));
+        pickup.observe(Some(0), Some(9), Some(9), start);
+        pickup.observe(Some(9), Some(4), Some(9), start + Duration::from_millis(99));
+        assert!(pickup.acquired);
+        pickup.observe(
+            Some(9),
+            Some(4),
+            Some(9),
+            start + Duration::from_millis(100),
+        );
+        assert!(!pickup.accepts(Some(9), 12, Some(4), start + Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn reordered_dry_wet_replies_do_not_drop_six_routes_mid_sweep() -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx: [0b1111, 0],
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        let mut decoder = feedback::Decoder::default();
+        let mut report = |value, affected_only: bool| {
+            for cc in 35..=37 {
+                for deck in 0..4 {
+                    if !affected_only || cc == 36 || (cc == 35 && deck >= 2) {
+                        decoder.feed(&[0xb0 | deck, cc, value], |message| {
+                            feedback.apply(message, Duration::ZERO);
+                        });
+                    }
+                }
+            }
+            feedback.clone()
+        };
+        let knob = |value: u8| Control::Slider("fx1_dry_wet", f32::from(value) / 127.0);
+        state.observe_analog(&[knob(0)])?;
+        state.sync_front_panel(&report(0, false), &mut Vec::new())?;
+        for value in [1, 3, 4, 5, 7, 9] {
+            assert_eq!(run(&mut state, &[knob(value)])?.len(), 12);
+        }
+        state.sync_front_panel(&report(9, false), &mut Vec::new())?;
+        for value in [10, 12] {
+            assert_eq!(run(&mut state, &[knob(value)])?.len(), 12);
+        }
+        state.sync_front_panel(&report(4, true), &mut Vec::new())?;
+        for value in [14, 18, 127, 0] {
+            assert_eq!(run(&mut state, &[knob(value)])?.len(), 12, "value {value}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dry_wet_reversal_to_cached_position_does_not_drop_pickup_on_delayed_echo()
+    -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx: [0b1111, 0],
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        let mut decoder = feedback::Decoder::default();
+        for deck in 0..4 {
+            decoder.feed(&[0xb0 | deck, 35, 64, 36, 64, 37, 64], |message| {
+                feedback.apply(message, Duration::ZERO);
+            });
+        }
+        let knob = |value: u8| Control::Slider("fx1_dry_wet", f32::from(value) / 127.0);
+        state.observe_analog(&[knob(64)])?;
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        assert_eq!(run(&mut state, &[knob(96)])?.len(), 12);
+        assert_eq!(run(&mut state, &[knob(64)])?.len(), 12);
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        decoder.feed(&[0xb3, 37, 96], |message| {
+            feedback.apply(message, Duration::ZERO);
+        });
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+        let output = run(&mut state, &[knob(0)])?;
+        assert_eq!(output.len(), 12);
+        assert!(output.contains(&[0xb3, 37, 0]));
+        Ok(())
+    }
+
+    #[test]
+    fn four_deck_dry_wet_sweep_picks_up_all_slots_with_lagging_feedback() -> anyhow::Result<()> {
+        let mut state = Translator {
+            fx: [0b1111, 0],
+            ..Translator::default()
+        };
+        let mut feedback = feedback::FeedbackState::default();
+        let mut decoder = feedback::Decoder::default();
+        state.observe_analog(&[Control::Slider("fx1_dry_wet", 0.0)])?;
+        for channel in 0..4 {
+            decoder.feed(&[0xb0 | channel, 35, 127, 36, 0, 37, 0], |message| {
+                feedback.apply(message, Duration::ZERO);
+            });
+        }
+        state.sync_front_panel(&feedback, &mut Vec::new())?;
+
+        let mut previous: Vec<[u8; 3]> = Vec::new();
+        for (step, value) in [21_u8, 63, 86, 127, 86, 63, 21, 0].into_iter().enumerate() {
+            let output = run(
+                &mut state,
+                &[Control::Slider("fx1_dry_wet", f32::from(value) / 127.0)],
+            )?;
+            let ccs = if step < 3 { 36..=37 } else { 35..=37 };
+            let mut expected = ccs
+                .flat_map(|cc| (0..4).map(move |channel| [0xb0 | channel, cc, value]))
+                .collect::<Vec<_>>();
+            let mut actual = output.clone();
+            actual.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(actual, expected, "hardware value {value}");
+            for message in previous {
+                decoder.feed(&message, |message| {
+                    feedback.apply(message, Duration::ZERO);
+                });
+            }
+            state.sync_front_panel(&feedback, &mut Vec::new())?;
+            previous = output;
+        }
         Ok(())
     }
 

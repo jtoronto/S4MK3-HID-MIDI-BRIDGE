@@ -9,6 +9,68 @@ internal static class ProcessTests
 {
     public static void RegisterScreenMotor(List<(string, Func<Task>)> tests)
     {
+        tests.Add(("full Direct HID and NI Bridge prepare the BLOOP receiver before publication", () =>
+        {
+            using var f = new Fixture();
+            var store = new PreferenceStore(f.Resources, f.Root);
+            var direct = LaunchSpec.Runtime("test", store, false, null, null);
+            var ni = LaunchSpec.Experimental("test", store, false, null, null);
+            foreach (var spec in new[] { direct, ni })
+            {
+                Check.Equal("full", spec.Run.Profile);
+                Check.True(spec.Arguments.Contains("--prepare-bloop-input"));
+            }
+            return Task.CompletedTask;
+        }));
+        tests.Add(("prepared MIDI starts before publication and waits for ownership", async () =>
+        {
+            using var f = new Fixture();
+            var owner = new TestEndpointOwner(f.PathFor("receipt"));
+            owner.Lease.CreateBarrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var supervisor = new BridgeSupervisor();
+            var attached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            supervisor.Output += (_, line) =>
+            {
+                if (line == "S4_BLOOP_ATTACHED 1") attached.TrySetResult();
+            };
+            var (exe, args) = Fixture.Child("prepared-midi", "full", owner.Lease.ReceiptPath, "--prepare-bloop-input");
+            var starting = supervisor.StartAsync(new(exe, args, new() { Profile = "full" }), owner);
+            try
+            {
+                await owner.Lease.CreateEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.True(supervisor.HasChild && !attached.Task.IsCompleted);
+                owner.Lease.CreateBarrier.TrySetResult();
+                await starting.WaitAsync(TimeSpan.FromSeconds(10));
+                await attached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.True(owner.Lease.WorkerId is not null);
+            }
+            finally
+            {
+                owner.Lease.CreateBarrier.TrySetResult();
+                await supervisor.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            Check.True(!supervisor.HasOwnedResources && !File.Exists(owner.Lease.ReceiptPath));
+        }));
+        foreach (var failure in new[] { "wrong protocol", "publish", "record" })
+        {
+            tests.Add(($"prepared MIDI releases worker and lease after {failure} failure", async () =>
+            {
+                using var f = new Fixture();
+                var owner = new TestEndpointOwner(f.PathFor("receipt"));
+                owner.Lease.FailCreate = failure == "publish";
+                owner.Lease.FailRecordWorker = failure == "record";
+                var supervisor = new BridgeSupervisor();
+                var (exe, args) = failure == "wrong protocol"
+                    ? Fixture.Child("screen-diag", "full", owner.Lease.ReceiptPath, "--prepare-screen-motor-diagnostics")
+                    : Fixture.Child("prepared-midi", "full", owner.Lease.ReceiptPath);
+                var started = supervisor.StartAsync(new(exe, [.. args, "--prepare-bloop-input"],
+                    new() { Profile = "full" }), owner);
+                await Check.RejectAsync(() => started.WaitAsync(TimeSpan.FromSeconds(15)));
+                await supervisor.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.Equal(failure != "wrong protocol", owner.Lease.CreateEntered.Task.IsCompleted);
+                Check.True(!supervisor.HasOwnedResources && !File.Exists(owner.Lease.ReceiptPath));
+            }));
+        }
         tests.Add(("diagnostic begins only after prepared worker and endpoint publication", async () =>
         {
             using var f = new Fixture();
@@ -171,6 +233,39 @@ internal static class ProcessTests
             Check.Reject(() => LaunchSpec.Experimental("engine", store, false, f.PathFor("capture"), null));
             Check.Reject(() => LaunchSpec.Experimental("engine", store, false, null, f.PathFor("config")));
         });
+        tests.Add(("running djay 6 reset and export follow the active profile until Stop", async () =>
+        {
+            using var f = new Fixture();
+            var host = new HostController(f.Resources, f.Root);
+            using var diagnostics = host.Diagnostics;
+            host.Store.Editor.Run.Djay6Assignable = true;
+            host.Store.Editor.Run.FxTakeover = true;
+            host.Store.Save();
+            var (exe, args) = Fixture.Child("managed", "full");
+            var spec = LaunchSpec.Runtime(exe, host.Store, false, null, null);
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.Supervisor.Changed += () => { if (host.Supervisor.State == "ready") ready.TrySetResult(); };
+            await host.Supervisor.StartAsync(spec with { Arguments = [.. args, .. spec.Arguments] },
+                new TestEndpointOwner(f.PathFor("receipt")));
+            try
+            {
+                await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Check.True(!host.CanChangeDjayProfile);
+                host.Reset();
+                Check.True(host.Store.Editor.Run.Djay6Assignable && !host.Store.Editor.Run.FxTakeover);
+                Check.True(LaunchSpec.EditorPreview(exe, host.Store, null).Arguments.Contains("--djay6-assignable"));
+                host.Store.Editor.Run.Djay6Assignable = false; // stale editor must not redirect export
+                var exporter = new MappingExporter(AppHost(), f.PathFor("Temp"));
+                var chosen = f.PathFor("Live profile.djayMidiMapping");
+                await exporter.ExportAsync(chosen, host.Store.Editor.Jog, host.ExportAssignable);
+                DjayMapping.Validate(chosen, true);
+                host.Reset();
+                Check.True(host.Store.Editor.Run.Djay6Assignable);
+            }
+            finally { await host.Supervisor.StopAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            host.Reset();
+            Check.True(host.CanChangeDjayProfile && host.ExportAssignable);
+        }));
         tests.Add(("persisted NI mode launches full indefinite BLOOP and accepts NI screen status", async () =>
         {
             using var f = new Fixture();
@@ -483,12 +578,15 @@ internal static class ProcessTests
             var destination = f.PathFor("Windows mapping.djayMidiMapping");
             await exporter.ExportAsync(destination, store.Editor.Jog);
             var doc = XDocument.Load(destination);
-            Check.Equal("4.1", doc.Descendants("real").Single().Value);
+            var scratch = doc.Descendants("dict").Single(row => row.Elements("string")
+                .Any(field => field.Value == "turntable1.scratchingMove"));
+            Check.Equal("4.1", scratch.Elements("key").Single(k => k.Value == "rotarySensitivity")
+                .ElementsAfterSelf().First().Value);
             Check.Equal(2.7, store.Saved.Jog.ScratchSpeed);
             Check.True(!exporter.IsExporting); Check.Equal(0, Directory.GetDirectories(f.PathFor("Temp")).Length);
         }
         ));
-        tests.Add(("mapping install stages outside Djay and preserves an existing mapping", async () =>
+        tests.Add(("mapping saves to chosen paths inside and outside djay without replacing user edits", async () =>
         {
             using var f = new Fixture();
             var djay = f.PathFor(Path.Combine("Music", "djay", "MIDI Mappings"));
@@ -497,12 +595,17 @@ internal static class ProcessTests
             File.WriteAllText(existing, "USER EDIT");
             var exporter = new MappingExporter(AppHost(), f.PathFor("Temp"));
             var jog = new PreferenceStore(f.Resources, f.Root).Editor.Jog;
-            var staged = await exporter.StageInstallAsync(f.PathFor("LocalState"), jog);
-            Check.True(!Path.GetFullPath(staged).StartsWith(Path.GetFullPath(djay) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
-            Check.Equal("S4 MK3 Bridge Windows.djayMidiMapping", Path.GetFileName(staged));
-            Check.True(File.Exists(staged));
+            var legacy = f.PathFor("My legacy export.djayMidiMapping");
+            var assignable = Path.Combine(djay, "My new mapping.djayMidiMapping");
+            await exporter.ExportAsync(legacy, jog);
+            await exporter.ExportAsync(assignable, jog, true);
+            DjayMapping.Validate(legacy, false);
+            DjayMapping.Validate(assignable, true);
+            Check.Reject(() => DjayMapping.Validate(legacy, true));
+            Check.Reject(() => DjayMapping.Validate(assignable, false));
+            await Check.RejectAsync(() => exporter.ExportAsync(existing, jog, true));
             Check.Equal("USER EDIT", File.ReadAllText(existing));
-            Check.Equal(1, Directory.GetFiles(djay).Length);
+            Check.Equal(2, Directory.GetFiles(djay).Length);
         }
         ));
         tests.Add(("mapping export preserves existing mappings without launching replacement", async () =>

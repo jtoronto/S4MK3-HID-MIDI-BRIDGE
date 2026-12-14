@@ -1,6 +1,6 @@
 [package]
 name = "s4mk3-hid-midi-bridge"
-version = "0.4.0-beta.1"
+version = "0.6.0-beta.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Native Instruments S4 MK3 HID-to-MIDI bridge for Djay Pro on macOS and Windows"
@@ -9,6 +9,12 @@ default-run = "s4mk3-hid-midi-bridge"
 
 [features]
 attended-ni-jog = []
+attended-ni-ring = []
+
+[[bin]]
+name = "s4-ni-ring-probe"
+path = "src/bin/s4-ni-ring-probe.rs"
+required-features = ["attended-ni-ring"]
 
 [[bin]]
 name = "s4-ni-left-jog"
@@ -49,6 +55,7 @@ tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros", "test
 mio = { path = "vendor/mio" }
 
 [lints.rust]
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(s4_startup_probe)'] }
 unsafe_code = "forbid"
 unused_must_use = "deny"
 

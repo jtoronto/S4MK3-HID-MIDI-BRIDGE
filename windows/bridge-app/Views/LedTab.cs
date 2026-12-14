@@ -15,22 +15,28 @@ internal sealed partial class SettingsView
                 info.SetValue(led, info.PropertyType == typeof(int) ? (object)checked((int)value!) : value!), min, max, integer);
         }
         ledNotice = UiTheme.Text("LED preferences apply only to the Full profile. Minimal and Probe keep their original light behavior.", true);
+        trackEnd = UiTheme.SectionView("djay 6 track-end warning",
+            fields.Toggle("Flash when a track is ending", led.TrackEndEnabled, v => led.TrackEndEnabled = v),
+            fields.Choice("First color", led.TrackEndColors[0], PreferenceCodec.Colors, v => led.TrackEndColors[0] = v),
+            fields.Choice("Second color", led.TrackEndColors[1], PreferenceCodec.Colors, v => led.TrackEndColors[1] = v),
+            fields.Choice("Third color", led.TrackEndColors[2], PreferenceCodec.Colors, v => led.TrackEndColors[2] = v),
+            UiTheme.Text("Requires djay 6 feedback. This warning takes priority over Direct HID loop flashing.", true));
         return UiTheme.BodyView(ledNotice,
             UiTheme.SectionView("Brightness and inactive lights",
-                N("Active lamp brightness", nameof(led.ActiveBrightness), 1, 127),
-                N("Inactive lamp brightness", nameof(led.InactiveBrightness), 0, 127),
+                fields.Slider("Active brightness", led.PaletteActiveIntensity, v => led.PaletteActiveIntensity = (int)v, 0, 3, 1),
+                fields.Slider("Idle backlight", led.PaletteInactiveIntensity, v => led.PaletteInactiveIntensity = (int)v, 0, 3, 1),
+                UiTheme.Text("Applies to white and colored lights. Level 0 is the dimmest lit level.", true),
                 fields.Choice("Inactive display", led.InactiveDisplay, ["dim", "dark"], v => led.InactiveDisplay = v),
-                N("Active palette intensity", nameof(led.PaletteActiveIntensity), 0, 3),
-                N("Inactive palette intensity", nameof(led.PaletteInactiveIntensity), 0, 3),
                 fields.Choice("Mixed quantize state", led.QuantizeMixed, ["dim", "dark"], v => led.QuantizeMixed = v)),
             host.SelectedMode == BridgeMode.NiBridge
                 ? UiTheme.SectionView("Jog rings",
-                    UiTheme.Text("NI manages ring motion. Deck colors and active palette intensity still apply.", true))
+                    UiTheme.Text("NI controls the rings. Deck colors and active brightness apply. Loop flashing is disabled in this mode.", true))
                 : UiTheme.SectionView("Jog rings",
                 N("Playback revolution (ms)", nameof(led.ChasePeriodMs), 250, 10000),
                 fields.Toggle("Flash whole ring during loops", led.LoopEnabled, v => led.LoopEnabled = v),
                 fields.Choice("Loop color", led.LoopColor, PreferenceCodec.Colors, v => led.LoopColor = v),
-                UiTheme.Text("Normal-mode rings illustrate playback, scratch and pause; TT follows physical movement. No absolute track position or end warning. Firmware controls loop flash cadence.", true)),
+                UiTheme.Text("Normal-mode rings illustrate playback, scratch and pause; TT follows physical movement, not absolute track position. Firmware controls loop flash cadence.", true)),
+            trackEnd,
             UiTheme.SectionView("Channel meters",
                 fields.Choice("Meter brightness", led.MeterBrightness.ToString(), ["0", "125", "127"], v => led.MeterBrightness = int.Parse(v)),
                 N("Level curve", nameof(led.MeterGamma), 0.1, 5, false),

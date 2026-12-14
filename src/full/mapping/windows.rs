@@ -1,7 +1,7 @@
 //! Windows output declarations use explicit addresses on a disjoint shared bus.
 
 use anyhow::Context as _;
-use plist::Value;
+use plist::{Dictionary, Value};
 
 use crate::{midi_layout, midi_transport::Backend};
 
@@ -11,6 +11,31 @@ pub fn generate(jog: &super::jog::Config, backend: Backend) -> anyhow::Result<Va
     };
     let mut mapping = super::generate_controls(jog, false)?;
     let root = mapping.as_dictionary_mut().context("mapping root")?;
+    route(root, port_name)?;
+    Ok(mapping)
+}
+
+fn route_output(output: &mut Dictionary, parent: Option<&Dictionary>) -> anyhow::Result<()> {
+    let field = |key| -> anyhow::Result<u8> {
+        Ok(u8::try_from(
+            output
+                .get(key)
+                .or_else(|| parent?.get(key))
+                .and_then(Value::as_unsigned_integer)
+                .context("feedback MIDI address")?,
+        )?)
+    };
+    let kind = field("midiMessageType")?;
+    let (channel, number) =
+        midi_layout::feedback_address(field("midiChannel")?, kind, field("midiData")?)
+            .context("feedback address")?;
+    output.insert("midiChannel".into(), Value::Integer(channel.into()));
+    output.insert("midiData".into(), Value::Integer(number.into()));
+    output.insert("midiMessageType".into(), Value::Integer(kind.into()));
+    Ok(())
+}
+
+pub(super) fn route(root: &mut Dictionary, port_name: &str) -> anyhow::Result<()> {
     root.insert(
         "endpointName".to_owned(),
         Value::String(port_name.to_owned()),
@@ -21,18 +46,12 @@ pub fn generate(jog: &super::jog::Config, backend: Backend) -> anyhow::Result<Va
         .context("controls")?
     {
         let control = item.as_dictionary_mut().context("control")?;
-        let channel = control
-            .get("midiChannel")
-            .and_then(Value::as_unsigned_integer)
-            .context("channel")?;
-        let data = control.get("midiData").context("data")?.clone();
-        let family = control.get("midiMessageType").context("family")?.clone();
-        if let Some(output) = control.get_mut("output").and_then(Value::as_dictionary_mut) {
-            let channel = midi_layout::feedback_channel(u8::try_from(channel)?)
-                .context("feedback channel")?;
-            output.insert("midiChannel".to_owned(), Value::Integer(channel.into()));
-            output.insert("midiData".to_owned(), data);
-            output.insert("midiMessageType".to_owned(), family);
+        if let Some(mut output) = control.remove("output") {
+            route_output(
+                output.as_dictionary_mut().context("embedded output")?,
+                Some(control),
+            )?;
+            control.insert("output".into(), output);
         }
     }
     for item in root
@@ -51,15 +70,9 @@ pub fn generate(jog: &super::jog::Config, backend: Backend) -> anyhow::Result<Va
                 );
             }
         }
-        let channel = output
-            .get("midiChannel")
-            .and_then(Value::as_unsigned_integer)
-            .context("channel")?;
-        let channel =
-            midi_layout::feedback_channel(u8::try_from(channel)?).context("feedback channel")?;
-        output.insert("midiChannel".to_owned(), Value::Integer(channel.into()));
+        route_output(output, None)?;
     }
-    Ok(mapping)
+    Ok(())
 }
 
 #[cfg(test)]

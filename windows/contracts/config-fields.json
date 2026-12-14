@@ -5,13 +5,14 @@
     "led": ["src/full/leds.rs:86-218", "examples/led-config.json"],
     "jog": ["src/full/jog.rs:38-268", "examples/jog-config.json"],
     "tension": ["src/tension.rs:60-109", "examples/tension-config.json"],
-    "run": ["macos/S4BridgeApp.swift:30-57"],
+    "run": ["windows/bridge-app/Models/Preferences.cs"],
     "screen": ["macos/ScreenPreferences.swift:3-34"]
   },
   "unknown_fields": {"led": "reject", "jog": "reject_except_retired_field", "tension": "reject", "screen": "reject", "run": "current_synthesized_Swift_decoder_ignores"},
   "colors": ["red","carrot","orange","honey","yellow","lime","green","aqua","cyan","sky","blue","purple","fuchsia","magenta","azalea","salmon","white"],
   "led": [
     {"keys": ["deck_colors","stem_colors"], "type": "color_array", "length": 4},
+    {"keys": ["track_end_colors"], "type": "color_array", "length": 3},
     {"keys": ["djay_pad_colors","fixed_hotcue_colors"], "type": "color_array", "length": 8},
     {"keys": ["djay_white","mute_color","loop_color"], "type": "color"},
     {"keys": ["hotcue_colors"], "type": "enum", "values": ["djay","fixed_slots"]},
@@ -19,7 +20,7 @@
     {"keys": ["active_brightness"], "type": "integer", "minimum": 1, "maximum": 127},
     {"keys": ["inactive_brightness"], "type": "integer", "minimum": 0, "maximum": 127},
     {"keys": ["palette_active_intensity","palette_inactive_intensity"], "type": "integer", "minimum": 0, "maximum": 3},
-    {"keys": ["stem_mute_bright","loop_enabled"], "type": "boolean"},
+    {"keys": ["stem_mute_bright","loop_enabled","track_end_enabled"], "type": "boolean"},
     {"keys": ["tempo_center_tolerance"], "type": "nullable_finite_number", "exclusiveMinimum": 0, "maximum": 0.1},
     {"keys": ["chase_period_ms"], "type": "integer", "minimum": 250, "maximum": 10000},
     {"keys": ["meter_brightness"], "type": "integer_enum", "values": [0,125,127]},
@@ -50,6 +51,10 @@
     {"keys": ["tension"], "type": "integer", "minimum": -100, "maximum": 100, "default_distinction": "Rust Config::default and empty object = 0; bundled host selection comes from examples/tension-config.json"}
   ],
   "run": [
+    {"keys": ["mode"], "type": "enum", "values": ["directHid","niBridge"]},
+    {"keys": ["djay6Assignable"], "type": "boolean", "default": true},
+    {"keys": ["fxTakeover","oscEnabled","oscLoopRefresh"], "type": "boolean", "default": false},
+    {"keys": ["oscPort"], "type": "integer", "minimum": 1, "maximum": 65535, "default": 19100},
     {"keys": ["profile"], "type": "enum", "values": ["full","minimal","probe"]},
     {"keys": ["limitDuration","rawReports"], "type": "boolean"},
     {"keys": ["durationSeconds"], "type": "integer", "minimum": 1, "maximum": 604800},

@@ -6,7 +6,7 @@ use anyhow::{Context as _, ensure};
 use tracing::{debug, info, warn};
 
 use super::feedback::FeedbackState;
-use super::leds::{LedConfig, LocalState, render_buttons};
+use super::leds::{Color, LedConfig, LocalState, render_buttons};
 use crate::bridge_runtime::controller::{self, Handle};
 
 const BUTTON_INTERVAL: Duration = Duration::from_millis(10);
@@ -49,7 +49,6 @@ impl<'a> LedOutput<'a> {
             );
         }
         info!("LED_FEEDBACK_ACTIVE: software state starts unknown; deck/routing lights are local");
-        info!("END_WARNING_UNAVAILABLE: no verified Djay remaining-time/end-warning output");
         Ok(Self {
             hid,
             native_rings,
@@ -175,14 +174,22 @@ fn render_button_frame(
 ) -> [u8; 95] {
     let mut report = render_buttons(config, feedback, local);
     for side in 0..2 {
-        for (knob, mismatch) in super::leds::fx_pickup(feedback, local, side)
-            .into_iter()
-            .enumerate()
-        {
-            if mismatch == Some(true) {
+        let mut warning_decks = [None; 4];
+        for deck in (0..4).filter(|&deck| local.fx[side] & (1 << deck) != 0) {
+            for (knob, mismatch) in super::leds::fx_pickup(feedback, local, side, deck)
+                .into_iter()
+                .enumerate()
+            {
+                if mismatch == Some(true) {
+                    warning_decks[knob].get_or_insert(deck);
+                }
+            }
+        }
+        for (knob, deck) in warning_decks.into_iter().enumerate() {
+            if let Some(deck) = deck {
                 let button = if knob == 3 { 0 } else { knob + 1 };
                 report[[63, 74][side] + button] = if (now.as_millis() / 300).is_multiple_of(2) {
-                    config.deck_colors[local.fx[side]].base() + config.palette_active_intensity
+                    config.deck_colors[deck].base() + config.palette_active_intensity
                 } else {
                     0
                 };
@@ -218,26 +225,49 @@ fn render_button_frame(
     report
 }
 
+pub(super) fn loop_ring_active(config: &LedConfig, feedback: &FeedbackState, deck: usize) -> bool {
+    config.loop_enabled && feedback.notes[deck][6].is_some_and(|value| value != 0)
+}
+
+pub(super) fn track_end_ring_color(
+    config: &LedConfig,
+    feedback: &FeedbackState,
+    deck: usize,
+    now: Duration,
+) -> Option<Color> {
+    if !config.track_end_enabled || feedback.loaded[deck] == Some(false) {
+        return None;
+    }
+    let since = feedback.track_end_since[deck]?;
+    let phase = (now.saturating_sub(since).as_millis() / 250) % 3;
+    config
+        .track_end_colors
+        .get(usize::try_from(phase).ok()?)
+        .copied()
+}
+
 fn render_ring(
     config: &LedConfig,
     feedback: &FeedbackState,
     local: &LocalState,
     side: u8,
-    _now: Duration,
+    now: Duration,
 ) -> [u8; 41] {
     let deck = local.decks[usize::from(side)];
-    let looping = config.loop_enabled && feedback.notes[deck][6].is_some_and(|value| value != 0);
-    let color = if looping {
+    let looping = loop_ring_active(config, feedback, deck);
+    let warning = track_end_ring_color(config, feedback, deck, now);
+    let flashing = warning.is_some() || looping;
+    let color = warning.unwrap_or(if looping {
         config.loop_color
     } else {
         config.deck_colors[deck]
-    };
+    });
     let mut report = [0; 41];
     report[0] = 0x32;
     report[1] = side; // Physical side, not logical A/B/C/D.
     // Firmware flashes mode 3 until loop exit; mode 2 is a stationary spot.
-    report[2] = if looping { 3 } else { 2 };
-    if !looping {
+    report[2] = if flashing { 3 } else { 2 };
+    if !flashing {
         report[3..5].copy_from_slice(&local.ring_positions[usize::from(side)].to_le_bytes());
     }
     report[5] = color.base().saturating_add(config.palette_active_intensity);
@@ -276,22 +306,92 @@ fn render_meters(config: &LedConfig, feedback: &FeedbackState, now: Duration) ->
 
 #[cfg(test)]
 mod tests {
-    use super::super::leds::Color;
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ni_owner_excludes_native_ring_initialization_updates_and_clear() -> anyhow::Result<()> {
+        // This handle rejects every write except buttons and meters.
+        let hid = Handle::Offline;
+        let mut output = LedOutput::new(&hid, false)?;
+        let mut feedback = FeedbackState::default();
+        feedback.notes[0][6] = Some(127);
+        feedback.track_end_since[0] = Some(Duration::ZERO);
+        let config = LedConfig::default();
+        let local = LocalState::default();
+        for millis in [0, 250, 500] {
+            output.tick(&config, &feedback, &local, Duration::from_millis(millis))?;
+        }
+        assert!(output.buttons.is_some());
+        assert_eq!(output.rings, [None; 2]);
+        output.clear()
+    }
+
+    #[test]
+    fn track_end_cycles_on_the_focused_ring_and_returns_to_loop_flash() {
+        use super::super::{catalog::DJAY6_TRACK_END_NOTE, feedback::Message};
+        let config = LedConfig::default();
+        let local = LocalState::default();
+        let mut feedback = FeedbackState::default();
+        feedback.notes[0][6] = Some(127);
+        let warning = Message {
+            status: 0x90,
+            number: DJAY6_TRACK_END_NOTE,
+            value: 127,
+        };
+        let start = Duration::from_secs(1);
+        assert!(feedback.apply(warning, start));
+        assert!(!feedback.apply(warning, start + Duration::from_millis(100)));
+        for (phase, color) in [
+            (0, Color::Cyan),
+            (250, Color::Orange),
+            (500, Color::Magenta),
+            (750, Color::Cyan),
+        ] {
+            let now = start + Duration::from_millis(phase);
+            let left = render_ring(&config, &feedback, &local, 0, now);
+            assert_eq!(left[2], 3);
+            assert_eq!(left[5], color.base() + config.palette_active_intensity);
+            assert_eq!(render_ring(&config, &feedback, &local, 1, now)[2], 2);
+        }
+        assert!(feedback.apply(
+            Message {
+                value: 0,
+                ..warning
+            },
+            start + Duration::from_secs(1)
+        ));
+        let left = render_ring(
+            &config,
+            &feedback,
+            &local,
+            0,
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(left[2], 3);
+        assert_eq!(
+            left[5],
+            Color::Green.base() + config.palette_active_intensity
+        );
+    }
 
     #[test]
     fn fx_mismatch_blinks_only_owned_buttons_and_restores_normal_feedback() {
-        // Given both strips targeting C, mismatched parameter1 and dry/wet.
+        // Given matched A and mismatched C on the left, and mismatched wet on D.
         let config = LedConfig::default();
         let mut feedback = FeedbackState::default();
+        feedback.fx_values[0] = [Some(100); 6];
         feedback.fx_values[2] = [Some(100); 6];
+        feedback.fx_values[3] = [Some(100); 6];
         feedback.notes[2][32..36].fill(Some(0));
+        feedback.notes[3][32..36].fill(Some(0));
         let mut local = LocalState {
-            fx: [2; 2],
+            fx: [5, 8],
             fx_positions: [[Some(100); 4]; 2],
             ..LocalState::default()
         };
         local.fx_positions[0][0] = Some(0);
+        feedback.fx_values[0][0] = Some(0);
         local.fx_positions[1][3] = Some(0);
         let steady = render_buttons(&config, &feedback, &local);
         // When exact bright and dark phases render without a wall clock.
@@ -303,7 +403,11 @@ mod tests {
                 0
             };
             expected[64] = value;
-            expected[74] = value;
+            expected[74] = if bright {
+                config.deck_colors[3].base() + config.palette_active_intensity
+            } else {
+                0
+            };
             assert_eq!(
                 render_button_frame(&config, &feedback, &local, Duration::from_millis(millis)),
                 expected
@@ -311,6 +415,7 @@ mod tests {
         }
         // Then picking up the values restores the real disabled-effect lamps.
         local.fx_positions = [[Some(100); 4]; 2];
+        feedback.fx_values[0][0] = Some(100);
         assert_eq!(
             render_button_frame(&config, &feedback, &local, Duration::from_millis(300)),
             steady
@@ -320,10 +425,7 @@ mod tests {
     #[test]
     fn eq_selection_flashes_cyan_until_selection_or_cancel() {
         // Given a pending selection, even with other inactive lamps set dark.
-        let config = LedConfig {
-            inactive_display: super::super::leds::InactiveDisplay::Dark,
-            ..LedConfig::default()
-        };
+        let config = LedConfig::default();
         let feedback = FeedbackState::default();
         let mut local = LocalState {
             eq_selecting: true,
@@ -532,7 +634,10 @@ mod tests {
         let buttons = render_buttons(&config, &feedback, &LocalState::default());
         // Then stale continuous levels clear, Play remains lit.
         assert!(meter[1..].iter().all(|byte| *byte == 0));
-        assert_eq!(buttons[56], 0x47);
+        assert_eq!(
+            buttons[56],
+            Color::White.base() + config.palette_active_intensity
+        );
     }
 
     #[test]

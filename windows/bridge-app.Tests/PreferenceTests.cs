@@ -23,6 +23,8 @@ internal static class PreferenceTests
                 PreferenceCodec.Decode<TensionPreferences>("{\"tension\":" + raw + "}", Default("tension"))));
         foreach (var (json, label) in new[]{
             ("{\"unknown\":1}","unknown"),("{\"deck_colors\":[]}","short palette"),
+            ("{\"track_end_colors\":[\"red\",\"blue\"]}","short track-end palette"),
+            ("{\"track_end_colors\":[\"red\",\"blue\",\"invalid\"]}","invalid track-end palette"),
             ("{\"active_brightness\":0}","active low"),("{\"meter_brightness\":126}","invalid meter mode"),
             ("{\"meter_gamma\":5.1}","gamma high"),("{\"tempo_center_tolerance\":0}","zero tolerance"),
             ("{\"deck_colors\":[\"red\",\"blue\",\"white\",\"fake\"]}","unsupported color"),
@@ -59,12 +61,33 @@ internal static class PreferenceTests
         Check.Add(tests, "legacy persisted run settings without a mode default to Direct HID", () =>
         {
             using var f = new Fixture();
-            var legacy = JsonNode.Parse(PreferenceCodec.Encode(new RunPreferences()))!.AsObject();
-            legacy.Remove("mode");
-            File.WriteAllText(f.PathFor("run-settings.json"), legacy.ToJsonString());
+            File.WriteAllText(f.PathFor("run-settings.json"),
+                """{"profile":"full","limitDuration":false,"durationSeconds":81,"rawReports":true,"logLevel":"info"}""");
+            File.WriteAllText(f.PathFor("led-config.json"), """{"loop_enabled":false}""");
             var store = new PreferenceStore(f.Resources, f.Root);
+            Check.True(!store.RequiresReset && store.Editor.Run.Djay6Assignable);
+            Check.True(!store.Editor.Run.OscLoopRefresh && !store.Editor.Run.FxTakeover && !store.Editor.Run.OscEnabled);
+            Check.Equal(19100, store.Editor.Run.OscPort);
+            Check.Equal(81, store.Editor.Run.DurationSeconds);
+            Check.True(!store.Editor.Led.LoopEnabled && store.Editor.Led.TrackEndEnabled);
+            Check.True(store.Editor.Led.TrackEndColors.SequenceEqual(["cyan", "orange", "magenta"]));
+            store.Editor.Led.TrackEndColors[0] = "blue";
+            Check.Equal("cyan", store.Saved.Led.TrackEndColors[0]);
+            store.Editor.Run.OscPort = 65536;
+            Check.Reject(store.Save);
             Check.Equal(BridgeMode.DirectHid, store.Editor.Run.Mode);
             Check.Equal(BridgeMode.DirectHid, store.Saved.Run.Mode);
+        });
+        Check.Add(tests, "fresh launch uses djay 6 but saved djay 5 survives reopening", () =>
+        {
+            using var f = new Fixture();
+            var store = new PreferenceStore(f.Resources, f.Root);
+            Check.True(LaunchSpec.Runtime("engine", store, false).Arguments.Contains("--djay6-assignable"));
+            store.Editor.Run.Djay6Assignable = false;
+            store.Save();
+            var reopened = new PreferenceStore(f.Resources, f.Root);
+            Check.True(!reopened.RequiresReset && !reopened.Editor.Run.Djay6Assignable);
+            Check.True(!LaunchSpec.Runtime("engine", reopened, false).Arguments.Contains("--djay6-assignable"));
         });
         Check.Add(tests, "save persists snapshots and invalid editor preserves every existing file", () =>
         {

@@ -8,7 +8,6 @@ pub(super) const ROUTES: usize = 5;
 pub(super) const SLOTS: usize = 3;
 pub(super) const FIRST_LAYOUT: u8 = 47;
 pub(super) const WINDOWS_FIRST_COMMAND: u8 = 80;
-pub(super) const WINDOWS_FIRST_FEEDBACK: u8 = 51;
 pub(super) const VARIANTS: [(&str, &str); ROUTES] = [
     ("routingDeck", "isDeck"),
     ("routingGenericChannel1", "genericChannel1"),

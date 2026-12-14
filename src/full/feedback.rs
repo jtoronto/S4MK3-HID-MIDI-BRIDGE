@@ -1,6 +1,7 @@
 //! Bounded MIDI feedback ingestion; HID output stays on the bridge thread.
 
 pub mod info;
+pub mod osc;
 mod queue;
 
 use std::time::Duration;
@@ -38,17 +39,26 @@ pub struct FeedbackState {
     pub playing: [Option<bool>; 4],
     /// Whether Djay's Neural Mix EQ mode is enabled, independently per deck.
     pub eq_mode: [Option<bool>; 4],
+    pub(super) resonance: Option<u8>,
+    pub(super) magic_cue: [Option<bool>; 4],
+    pub(super) track_end_since: [Option<Duration>; 4],
+    pub(super) favorites: [[super::favorites::Selection; 3]; 4],
     /// Confirmed per-deck THRU mode, not the global DVS-enable setting.
     pub thru: [Option<bool>; 4],
     /// Explicit Internal mode output; false THRU alone can also mean DVS.
     pub internal: [Option<bool>; 4],
     /// Canonical FX parameters 1-3, then independent slot wet/dry values.
     pub fx_values: [[Option<u8>; 6]; 4],
+    pub(super) fx_revisions: [[u64; 6]; 4],
     pub mute_fx: Option<bool>,
     pub(super) stem_fx: [stem_fx::Feedback; 4],
+    pub(super) mixer_enabled: [Option<bool>; 4],
+    mixer_matches: [[bool; super::catalog::MixerEffect::ALL.len()]; 4],
     instant_fx_order: [[Option<usize>; 4]; 4],
     /// A playback output arrived from the mapping during this bridge session.
     pub playback_received: bool,
+    /// Any assignable-only FX reply, including an inactive selection.
+    pub(super) assignable_fx_received: bool,
 }
 
 impl Default for FeedbackState {
@@ -61,18 +71,35 @@ impl Default for FeedbackState {
             loaded: [None; 4],
             playing: [None; 4],
             eq_mode: [None; 4],
+            resonance: None,
+            magic_cue: [None; 4],
+            track_end_since: [None; 4],
+            favorites: Default::default(),
             thru: [None; 4],
             internal: [None; 4],
             fx_values: [[None; 6]; 4],
+            fx_revisions: [[0; 6]; 4],
             mute_fx: None,
             stem_fx: [stem_fx::Feedback::default(); 4],
+            mixer_enabled: [None; 4],
+            mixer_matches: [[false; super::catalog::MixerEffect::ALL.len()]; 4],
             instant_fx_order: [[None; 4]; 4],
             playback_received: false,
+            assignable_fx_received: false,
         }
     }
 }
 
 impl FeedbackState {
+    pub(super) fn mixer_effect(&self, deck: usize) -> Option<super::catalog::MixerEffect> {
+        let mut matches = super::catalog::MixerEffect::ALL
+            .into_iter()
+            .zip(self.mixer_matches[deck])
+            .filter_map(|(effect, active)| active.then_some(effect));
+        let effect = matches.next()?;
+        matches.next().is_none().then_some(effect)
+    }
+
     /// Return the most recently activated still-active Instant FX slot (0-3).
     pub fn active_instant_fx(&self, deck: usize) -> Option<usize> {
         self.instant_fx_order.get(deck)?.first().copied().flatten()
@@ -82,7 +109,44 @@ impl FeedbackState {
         if message.status & 0xf0 != 0xb0 {
             return None;
         }
+        if let Some(changed) = super::favorites::apply(&mut self.favorites, message) {
+            self.assignable_fx_received = true;
+            return Some(changed);
+        }
         let deck = usize::from(message.status & 0x0f);
+        if deck < 4 && message.number == super::catalog::DJAY6_MAGIC_CC {
+            let active = match message.value {
+                0 => false,
+                127 => true,
+                _ => return Some(false),
+            };
+            return Some(self.magic_cue[deck].replace(active) != Some(active));
+        }
+        if message.status == 0xb0 | super::settings::CHANNEL
+            && message.number == super::settings::OUTPUT
+        {
+            self.assignable_fx_received = true;
+            return Some(self.resonance.replace(message.value) != Some(message.value));
+        }
+        if deck < 4 {
+            if message.number == super::catalog::MIXER_ENABLE_CC {
+                self.assignable_fx_received = true;
+                return Some(
+                    self.mixer_enabled[deck].replace(message.value != 0)
+                        != Some(message.value != 0),
+                );
+            }
+            if let Some(index) = super::catalog::MixerEffect::ALL
+                .iter()
+                .position(|effect| effect.feedback_cc() == message.number)
+            {
+                self.assignable_fx_received = true;
+                let active = message.value != 0;
+                return Some(
+                    std::mem::replace(&mut self.mixer_matches[deck][index], active) != active,
+                );
+            }
+        }
         if let Some(routes) = deck
             .checked_sub(usize::from(stem_fx::FIRST_CHANNEL))
             .and_then(|deck| self.stem_fx.get_mut(deck))
@@ -110,14 +174,16 @@ impl FeedbackState {
             return Some(changed);
         }
         if deck < 4 && (32..38).contains(&message.number) {
-            let value = &mut self.fx_values[deck][usize::from(message.number - 32)];
+            let slot = usize::from(message.number - 32);
+            let revision = &mut self.fx_revisions[deck][slot];
+            *revision = revision.wrapping_add(1);
+            let value = &mut self.fx_values[deck][slot];
             let changed = *value != Some(message.value);
             *value = Some(message.value);
             return Some(changed);
         }
         let changed = self.info.apply(message);
-        (deck < 4 && (80..=super::catalog::TEMPO_POSITION_CC).contains(&message.number)
-            || deck == 6 && message.number == 8)
+        (deck < 4 && (80..=116).contains(&message.number) || deck == 6 && message.number == 8)
             .then_some(changed)
     }
 
@@ -149,6 +215,7 @@ impl FeedbackState {
                     let changed = self.loaded[number] != Some(loaded);
                     self.loaded[number] = Some(loaded);
                     if !loaded {
+                        self.track_end_since[number] = None;
                         self.info.clear_deck(number);
                         self.notes[number][40..48].fill(None);
                         self.meters[number] = None;
@@ -162,6 +229,17 @@ impl FeedbackState {
         }
         if !matches!(kind, 0x80 | 0x90) || channel >= 5 {
             return false;
+        }
+        if channel < 4 && message.number == super::catalog::DJAY6_TRACK_END_NOTE {
+            let since = &mut self.track_end_since[channel];
+            return match (kind, message.value) {
+                (0x80, _) | (0x90, 0) => since.take().is_some(),
+                (0x90, 127) if since.is_none() => {
+                    *since = Some(now);
+                    true
+                }
+                _ => false,
+            };
         }
         let supported = if channel == 4 {
             number < 4
@@ -268,6 +346,7 @@ impl FeedbackInput {
         Self::with_backend(
             port_name,
             crate::midi_transport::Backend::CoreMidi,
+            false,
             crate::midi_capture::Handle::default(),
         )
     }
@@ -275,9 +354,10 @@ impl FeedbackInput {
     pub fn with_backend(
         port_name: &str,
         backend: crate::midi_transport::Backend,
+        assignable: bool,
         capture: crate::midi_capture::Handle,
     ) -> anyhow::Result<Self> {
-        let (queue, ingress) = queue::Queue::new(backend);
+        let (queue, ingress) = queue::Queue::new(backend, assignable);
         let connection = crate::midi_transport::input(
             backend,
             port_name,
@@ -731,6 +811,42 @@ mod tests {
         assert_eq!(state.info.jump_size(0), Some("2"));
         assert_eq!(state.info.key_raw[0], Some(81));
         assert_eq!(state.info.tempo_range, Some(25));
+    }
+
+    #[test]
+    fn extended_jump_feedback_does_not_restore_a_fixed_size() {
+        let mut state = FeedbackState::default();
+        let send = |state: &mut FeedbackState, number, value| {
+            state.apply(
+                Message {
+                    status: 0xb2,
+                    number,
+                    value,
+                },
+                Duration::ZERO,
+            );
+        };
+        for (number, label, index) in [
+            (114, "128", 10),
+            (115, "PHRASE", 11),
+            (116, "LOOP SIZE", 12),
+        ] {
+            let revision = state.info.jump_revision[2];
+            send(&mut state, number, 127);
+            assert_eq!(state.info.jump_size(2), Some(label));
+            assert_eq!(state.info.jump_index(2), None);
+            assert_eq!(state.info.jump_restore_index(2), Some(index));
+            assert_eq!(state.info.jump_revision[2], revision + 1);
+            assert_eq!(state.info.jump_size(0), None);
+            send(&mut state, number, 0);
+        }
+        send(&mut state, 86, 127);
+        assert_eq!(state.info.jump_index(2), Some(6));
+        assert_eq!(state.info.jump_restore_index(2), Some(6));
+        send(&mut state, 116, 127);
+        assert_eq!(state.info.jump_size(2), None);
+        assert_eq!(state.info.jump_index(2), None);
+        assert_eq!(state.info.jump_restore_index(2), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
-# Djay Pro 5.6.9 MIDI action and output reference
+# Djay Pro MIDI action and output reference
 
-This is the installed-version reference for the S4 MK3 bridge audit. It separates Djay key paths (software actions and model-state values) from the MIDI channel, message type, and data number assigned by a controller mapping. A Djay key path does not have a universal MIDI note or CC. The address examples below are assignments from the generated S4 MK3 mapping only.
+This reference preserves the Djay Pro 5.6.9 S4 MK3 bridge audit and records the later 6.0 resource delta. It separates Djay key paths (software actions and model-state values) from the MIDI channel, message type, and data number assigned by a controller mapping. A Djay key path does not have a universal MIDI note or CC. The address examples below are assignments from the generated S4 MK3 mapping only.
 
 ## Sources and completeness
 
@@ -10,14 +10,564 @@ Current-source motorized-playback testing adds
 feedback, not a substitute for global DVS enable or audio routing. Install a
 newly generated matching mapping. No new bridge-to-Djay jog address is added.
 
-- Installed application: **djay Pro 5.6.9**, from `/Applications/djay Pro.app/Contents/Info.plist`.
+- Historical audited application: **djay Pro 5.6.9**, from `/Applications/djay Pro.app/Contents/Info.plist`.
 - `Contents/Resources/MidiModelMetadata.plist`: **944** action/control/rotary metadata entries; this is the source of the exhaustive declared input-key table.
 - Metadata type counts: **494** `button-action`, **211** `button-toggle`, **145** `control`, **71** `button-hold`, **5** `button-trigger`, and **18** entries with no `type` field.
 - `Contents/Resources/MidiModelKeyPath.strings`: **1085** localized labels. It provides an exact label for **745 / 944** metadata paths; every other label in the tables is explicitly marked inferred.
 - `Contents/Resources/MIDI Mappings/*.djayMidiMapping`: **210** parseable preset files scanned. Across those files there are **2427** distinct concrete `controls[].keyPath` values, **169** distinct top-level `outputs[].keyPath` values, and **1849** distinct control paths carrying an embedded `output` dictionary. The tables below list the complete metadata catalog, preset-observed control paths not represented by it, and the complete top-level-output key-path union.
 - The metadata-declared `modelState` / `modelValue` links resolve to **634** unique state/value paths (**503** modelState, **132** modelValue; one appears in both fields). These are associated model references, not automatically MIDI output assignments.
 
-This is complete relative to the installed metadata and the scanned shipped presets, not a claim about undocumented/private APIs or other Djay versions. Preset-only rows are identifiers actually present in installed presets but absent from the metadata dictionary; do not promote those rows into a cross-controller contract. A blank S4 usage cell means this bridge mapping does not assign the key.
+The historical inventory is complete relative to the 5.6.9 metadata and scanned shipped presets, not a claim about undocumented/private APIs or other Djay versions. Preset-only rows are identifiers present in those presets but absent from the metadata dictionary; do not promote those rows into a cross-controller contract. A blank S4 usage cell means this bridge mapping does not assign the key.
+
++## Djay Pro 6.0 resource delta from 5.6.9
+
+Static comparison on 2026-12-01 of `/Applications/djay Pro.app` version
+**6.0 (72351)** against the historical 5.6.9 tables below. The earlier
+tables and their counts remain a 5.6.9 inventory, not a current 6.0 catalog.
+The 6.0 bundle contains 1,293 metadata keys and 214 parseable shipped presets;
+their distinct top-level output union contains 191 keys. These are key-set
+differences, not a comparison of changed fields on retained entries, preset
+addresses, or proof of runtime behavior. Metadata entries include actions,
+controls, and entries without a type. An output key is a preset root output,
+whereas a metadata `modelState` or `modelValue` reference is not necessarily
+a MIDI output assignment. Controller-specific paths are not universal APIs.
+
+Metadata keys: 352 added and 3 removed (944 to 1,293). Root preset output
+keys: 22 added and none removed (169 to 191). Distinct metadata `modelState`
+references: 96 added and 11 removed (503 to 588); `modelValue` references:
+4 added and none removed (132 to 136). A reference can occur in both fields.
+The new `turntable.padModeSegments` action references
+`midiModel.turntable.padModeIsSegments`; this does not establish a controller
+binding or live behavior.
+
+### Named Mixer FX selector parameters
+
+`mixer.filterFXSelect` and `turntableN.filterFXSelect` take an
+`actionParameter`; effect names are not separate action keys. All 15 entries
+in the installed djay Pro 6.0.1 (build 72410) menu were identified through
+[attended Deck A MIDI selection feedback](../validation/feedback/djay-6-mixer-fx-menu-2026-12-04.md).
+Readback is distinct from proving every direct recall command.
+
+| Evidence | Parameter values |
+| --- | --- |
+| Live-tested global and per-deck recall | `FilterFXFilter`, `FilterFXFilterEcho` |
+| Selection feedback confirmed; direct recall not separately tested | `FilterFXUnmixerInstrumentalFilter`, `FilterFXBandpassreject`, `FilterFXFilterReverb`, `FilterFXFilterGate`, `FilterFXNoiseAlternative`, `FilterFXBitcrusher`, `FilterFXMacroHydrantLanding`, `FilterFXMacroRiserStutter`, `FilterFXMacroCooldownJetStream`, `FilterFXEcho`, `FilterFXReverb`, `FilterFXAlarm`, `FilterFXUnmixer` |
+| Factory-preset values not confirmed in the current menu | `FilterFXFilterAlarm`, `FilterFXFilterFlanger`, `FilterFXFilterTapeEcho`, `FilterFXNoise`, `FilterFXPitch` |
+| Factory-preset legacy value; did not recall Echo FX in the live trial | `FilterFXTapeEcho` |
+
+### 6.0 added metadata input keys (352)
+
+- `application.modifierValue` — `button-action`
+- `application.modifierValueToggle` — `button-hold`
+- `application.quantizeLoopRegionsToggle` — `button-toggle`
+- `application.toggleMicrophone` — `button-toggle`
+- `application.togglePrecueingPopover` — `button-action`
+- `application.toggleSegmentHub` — `button-toggle`
+- `application.toggleSegmentOverview` — `button-toggle`
+- `application.waveformZoomFactor` — `control`
+- `mixer.filterFXSelect` — `button-action`
+- `mixer.filterFXSelectFilter` — `button-action`
+- `mixer.filterFXSelectRotary` — `no type`
+- `mixer.filterResonance` — `control`
+- `mixer.toggleFilterEnabled` — `button-toggle`
+- `musicLibrary.segmentRotary` — `no type`
+- `musicLibrary.skipPreviewRotary` — `no type`
+- `turntable.activateLoopCuePoint1` — `button-action`
+- `turntable.activateLoopCuePoint2` — `button-action`
+- `turntable.activateLoopCuePoint3` — `button-action`
+- `turntable.activateLoopCuePoint4` — `button-action`
+- `turntable.activateLoopCuePoint5` — `button-action`
+- `turntable.activateLoopCuePoint6` — `button-action`
+- `turntable.activateLoopCuePoint7` — `button-action`
+- `turntable.activateLoopCuePoint8` — `button-action`
+- `turntable.activateLoopCuePointCuePoint1` — `button-action`
+- `turntable.activateLoopCuePointCuePoint10` — `button-action`
+- `turntable.activateLoopCuePointCuePoint11` — `button-action`
+- `turntable.activateLoopCuePointCuePoint12` — `button-action`
+- `turntable.activateLoopCuePointCuePoint13` — `button-action`
+- `turntable.activateLoopCuePointCuePoint14` — `button-action`
+- `turntable.activateLoopCuePointCuePoint15` — `button-action`
+- `turntable.activateLoopCuePointCuePoint16` — `button-action`
+- `turntable.activateLoopCuePointCuePoint2` — `button-action`
+- `turntable.activateLoopCuePointCuePoint3` — `button-action`
+- `turntable.activateLoopCuePointCuePoint4` — `button-action`
+- `turntable.activateLoopCuePointCuePoint5` — `button-action`
+- `turntable.activateLoopCuePointCuePoint6` — `button-action`
+- `turntable.activateLoopCuePointCuePoint7` — `button-action`
+- `turntable.activateLoopCuePointCuePoint8` — `button-action`
+- `turntable.activateLoopCuePointCuePoint9` — `button-action`
+- `turntable.autoLoop003125BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop003125BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop00625BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop00625BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop0125BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop0125BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop025BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop025BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop033BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop05BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop05BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop075BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop128BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop128BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop12BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop16BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop16BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop1BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop1BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop1_5BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop2BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop2BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop32BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop32BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop3BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop4BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop4BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop5BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop64BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop64BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop6BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop7BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop8BeatIntervalPhraseAligned` — `button-toggle`
+- `turntable.autoLoop8BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoop9BeatIntervalScheduled` — `button-toggle`
+- `turntable.autoLoopOnOffPhraseAligned` — `button-toggle`
+- `turntable.autoLoopOnOffScheduled` — `button-toggle`
+- `turntable.autoLoopSegmentBeatInterval` — `button-toggle`
+- `turntable.autoLoopSegmentBeatIntervalScheduled` — `button-toggle`
+- `turntable.bounceLoop0083BeatInterval` — `button-hold`
+- `turntable.bounceLoop0166BeatInterval` — `button-hold`
+- `turntable.bounceLoop066BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals003125BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals00625BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals0125BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals025BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals05BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals1BeatInterval` — `button-hold`
+- `turntable.bounceLoopVocals2BeatInterval` — `button-hold`
+- `turntable.cuePosition1` — `button-action`
+- `turntable.cuePosition2` — `button-action`
+- `turntable.cuePosition3` — `button-action`
+- `turntable.cuePosition4` — `button-action`
+- `turntable.cuePosition5` — `button-action`
+- `turntable.cuePosition6` — `button-action`
+- `turntable.cuePosition7` — `button-action`
+- `turntable.cuePosition8` — `button-action`
+- `turntable.cuePositionCuePoint1` — `button-action`
+- `turntable.cuePositionCuePoint10` — `button-action`
+- `turntable.cuePositionCuePoint11` — `button-action`
+- `turntable.cuePositionCuePoint12` — `button-action`
+- `turntable.cuePositionCuePoint13` — `button-action`
+- `turntable.cuePositionCuePoint14` — `button-action`
+- `turntable.cuePositionCuePoint15` — `button-action`
+- `turntable.cuePositionCuePoint16` — `button-action`
+- `turntable.cuePositionCuePoint2` — `button-action`
+- `turntable.cuePositionCuePoint3` — `button-action`
+- `turntable.cuePositionCuePoint4` — `button-action`
+- `turntable.cuePositionCuePoint5` — `button-action`
+- `turntable.cuePositionCuePoint6` — `button-action`
+- `turntable.cuePositionCuePoint7` — `button-action`
+- `turntable.cuePositionCuePoint8` — `button-action`
+- `turntable.cuePositionCuePoint9` — `button-action`
+- `turntable.deleteCuePoint1` — `button-action`
+- `turntable.deleteCuePoint2` — `button-action`
+- `turntable.deleteCuePoint3` — `button-action`
+- `turntable.deleteCuePoint4` — `button-action`
+- `turntable.deleteCuePoint5` — `button-action`
+- `turntable.deleteCuePoint6` — `button-action`
+- `turntable.deleteCuePoint7` — `button-action`
+- `turntable.deleteCuePoint8` — `button-action`
+- `turntable.deleteCuePointCuePoint1` — `button-action`
+- `turntable.deleteCuePointCuePoint10` — `button-action`
+- `turntable.deleteCuePointCuePoint11` — `button-action`
+- `turntable.deleteCuePointCuePoint12` — `button-action`
+- `turntable.deleteCuePointCuePoint13` — `button-action`
+- `turntable.deleteCuePointCuePoint14` — `button-action`
+- `turntable.deleteCuePointCuePoint15` — `button-action`
+- `turntable.deleteCuePointCuePoint16` — `button-action`
+- `turntable.deleteCuePointCuePoint2` — `button-action`
+- `turntable.deleteCuePointCuePoint3` — `button-action`
+- `turntable.deleteCuePointCuePoint4` — `button-action`
+- `turntable.deleteCuePointCuePoint5` — `button-action`
+- `turntable.deleteCuePointCuePoint6` — `button-action`
+- `turntable.deleteCuePointCuePoint7` — `button-action`
+- `turntable.deleteCuePointCuePoint8` — `button-action`
+- `turntable.deleteCuePointCuePoint9` — `button-action`
+- `turntable.filterFXSelect` — `button-action`
+- `turntable.filterFXSelectFilter` — `button-action`
+- `turntable.filterFXSelectRotary` — `no type`
+- `turntable.filterRouting.routingDeck` — `button-action`
+- `turntable.filterRouting.routingFourTrackChannel1` — `button-action`
+- `turntable.filterRouting.routingFourTrackChannel2` — `button-action`
+- `turntable.filterRouting.routingFourTrackChannel3` — `button-action`
+- `turntable.filterRouting.routingFourTrackChannel4` — `button-action`
+- `turntable.filterRouting.routingGenericChannel1` — `button-action`
+- `turntable.filterRouting.routingGenericChannel2` — `button-action`
+- `turntable.filterRouting.routingGenericChannel3` — `button-action`
+- `turntable.filterRouting.routingGenericChannel4` — `button-action`
+- `turntable.filterRouting.routingThreeTrackChannel1` — `button-action`
+- `turntable.filterRouting.routingThreeTrackChannel2` — `button-action`
+- `turntable.filterRouting.routingThreeTrackChannel3` — `button-action`
+- `turntable.filterRouting.routingTwoTrackChannel1` — `button-action`
+- `turntable.filterRouting.routingTwoTrackChannel1Instrumental` — `button-action`
+- `turntable.filterRouting.routingTwoTrackChannel2` — `button-action`
+- `turntable.filterRouting.routingTwoTrackChannel2Acapella` — `button-action`
+- `turntable.filterRoutingAcapella` — `button-action`
+- `turntable.filterRoutingDeck` — `button-action`
+- `turntable.filterRoutingHarmonic` — `button-action`
+- `turntable.filterRoutingInstrumental` — `button-action`
+- `turntable.gotoFirstSection` — `button-action`
+- `turntable.gotoFirstSectionAndPause` — `button-action`
+- `turntable.gotoFirstSectionAndPlay` — `button-action`
+- `turntable.gotoVocalStart` — `button-action`
+- `turntable.gotoVocalStartAndPause` — `button-action`
+- `turntable.gotoVocalStartAndPlay` — `button-action`
+- `turntable.gotoZeroAndPause` — `button-action`
+- `turntable.gotoZeroAndPlay` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint1` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint10` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint11` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint12` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint13` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint14` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint15` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint16` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint2` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint3` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint4` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint5` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint6` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint7` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint8` — `button-action`
+- `turntable.jumpToCueConsideringPlayStateCuePoint9` — `button-action`
+- `turntable.jumpToNextSongSegment` — `button-action`
+- `turntable.jumpToPreviousSongSegment` — `button-action`
+- `turntable.jumpToSegment16_1` — `button-action`
+- `turntable.jumpToSegment16_10` — `button-action`
+- `turntable.jumpToSegment16_11` — `button-action`
+- `turntable.jumpToSegment16_12` — `button-action`
+- `turntable.jumpToSegment16_13` — `button-action`
+- `turntable.jumpToSegment16_14` — `button-action`
+- `turntable.jumpToSegment16_15` — `button-action`
+- `turntable.jumpToSegment16_16` — `button-action`
+- `turntable.jumpToSegment16_2` — `button-action`
+- `turntable.jumpToSegment16_3` — `button-action`
+- `turntable.jumpToSegment16_4` — `button-action`
+- `turntable.jumpToSegment16_5` — `button-action`
+- `turntable.jumpToSegment16_6` — `button-action`
+- `turntable.jumpToSegment16_7` — `button-action`
+- `turntable.jumpToSegment16_8` — `button-action`
+- `turntable.jumpToSegment16_9` — `button-action`
+- `turntable.jumpToSegment8_1` — `button-action`
+- `turntable.jumpToSegment8_2` — `button-action`
+- `turntable.jumpToSegment8_3` — `button-action`
+- `turntable.jumpToSegment8_4` — `button-action`
+- `turntable.jumpToSegment8_5` — `button-action`
+- `turntable.jumpToSegment8_6` — `button-action`
+- `turntable.jumpToSegment8_7` — `button-action`
+- `turntable.jumpToSegment8_8` — `button-action`
+- `turntable.jumpToSongSegmentRotary` — `no type`
+- `turntable.moveToDeck1` — `button-action`
+- `turntable.moveToDeck2` — `button-action`
+- `turntable.moveToDeck3` — `button-action`
+- `turntable.moveToDeck4` — `button-action`
+- `turntable.padFxFilterValue` — `control`
+- `turntable.padModeSegments` — `button-action`
+- `turntable.phraseAlignCuePoint1` — `button-action`
+- `turntable.phraseAlignCuePoint2` — `button-action`
+- `turntable.phraseAlignCuePoint3` — `button-action`
+- `turntable.phraseAlignCuePoint4` — `button-action`
+- `turntable.phraseAlignCuePoint5` — `button-action`
+- `turntable.phraseAlignCuePoint6` — `button-action`
+- `turntable.phraseAlignCuePoint7` — `button-action`
+- `turntable.phraseAlignCuePoint8` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint1` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint10` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint11` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint12` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint13` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint14` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint15` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint16` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint2` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint3` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint4` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint5` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint6` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint7` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint8` — `button-action`
+- `turntable.phraseAlignCuePointCuePoint9` — `button-action`
+- `turntable.phraseNudgeBackward` — `button-action`
+- `turntable.phraseNudgeForward` — `button-action`
+- `turntable.phraseNudgeRotary` — `no type`
+- `turntable.phraseSync` — `button-action`
+- `turntable.pitchGlideLevel` — `control`
+- `turntable.playPauseScheduled` — `button-toggle`
+- `turntable.resetFx` — `button-action`
+- `turntable.resetPitchGlideLevel` — `button-action`
+- `turntable.resetUnmixer` — `button-action`
+- `turntable.scheduleCuePoint1` — `button-action`
+- `turntable.scheduleCuePoint2` — `button-action`
+- `turntable.scheduleCuePoint3` — `button-action`
+- `turntable.scheduleCuePoint4` — `button-action`
+- `turntable.scheduleCuePoint5` — `button-action`
+- `turntable.scheduleCuePoint6` — `button-action`
+- `turntable.scheduleCuePoint7` — `button-action`
+- `turntable.scheduleCuePoint8` — `button-action`
+- `turntable.scheduleCuePointCuePoint1` — `button-action`
+- `turntable.scheduleCuePointCuePoint10` — `button-action`
+- `turntable.scheduleCuePointCuePoint11` — `button-action`
+- `turntable.scheduleCuePointCuePoint12` — `button-action`
+- `turntable.scheduleCuePointCuePoint13` — `button-action`
+- `turntable.scheduleCuePointCuePoint14` — `button-action`
+- `turntable.scheduleCuePointCuePoint15` — `button-action`
+- `turntable.scheduleCuePointCuePoint16` — `button-action`
+- `turntable.scheduleCuePointCuePoint2` — `button-action`
+- `turntable.scheduleCuePointCuePoint3` — `button-action`
+- `turntable.scheduleCuePointCuePoint4` — `button-action`
+- `turntable.scheduleCuePointCuePoint5` — `button-action`
+- `turntable.scheduleCuePointCuePoint6` — `button-action`
+- `turntable.scheduleCuePointCuePoint7` — `button-action`
+- `turntable.scheduleCuePointCuePoint8` — `button-action`
+- `turntable.scheduleCuePointCuePoint9` — `button-action`
+- `turntable.scrubbingScheduleSegment` — `control`
+- `turntable.segmentSequencePlayerToggleActive` — `button-toggle`
+- `turntable.segmentSequencePlayerToggleRecording` — `button-toggle`
+- `turntable.segmentSequencePlayerToggleRepeat` — `button-toggle`
+- `turntable.segmentSyncEnd` — `button-trigger`
+- `turntable.segmentSyncStart` — `button-trigger`
+- `turntable.skipDuration128Beats` — `button-action`
+- `turntable.skipDurationLoop` — `button-action`
+- `turntable.skipDurationSegment` — `button-action`
+- `turntable.toggleActivateLoopsOnEntry` — `button-toggle`
+- `turntable.toggleFilterEnabled` — `button-toggle`
+- `turntable.toggleLoopRegionQuantize` — `button-toggle`
+- `turntable.toggleMagicCuePoints` — `button-toggle`
+- `turntable.toggleRepeatCurrentSegment` — `button-toggle`
+- `turntable.toggleScheduleJumpToSegment16_1` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_10` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_11` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_12` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_13` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_14` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_15` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_16` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_2` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_3` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_4` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_5` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_6` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_7` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_8` — `button-action`
+- `turntable.toggleScheduleJumpToSegment16_9` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_1` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_2` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_3` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_4` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_5` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_6` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_7` — `button-action`
+- `turntable.toggleScheduleJumpToSegment8_8` — `button-action`
+- `turntable.unmixerFourTrackChannel1ScheduleActive` — `button-toggle`
+- `turntable.unmixerFourTrackChannel1ScheduleSolo` — `button-action`
+- `turntable.unmixerFourTrackChannel1ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerFourTrackChannel2ScheduleActive` — `button-toggle`
+- `turntable.unmixerFourTrackChannel2ScheduleSolo` — `button-action`
+- `turntable.unmixerFourTrackChannel2ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerFourTrackChannel3ScheduleActive` — `button-toggle`
+- `turntable.unmixerFourTrackChannel3ScheduleSolo` — `button-action`
+- `turntable.unmixerFourTrackChannel3ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerFourTrackChannel4ScheduleActive` — `button-toggle`
+- `turntable.unmixerFourTrackChannel4ScheduleSolo` — `button-action`
+- `turntable.unmixerFourTrackChannel4ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerGenericChannel1ScheduleActive` — `button-toggle`
+- `turntable.unmixerGenericChannel1ScheduleSolo` — `button-action`
+- `turntable.unmixerGenericChannel1ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerGenericChannel2ScheduleActive` — `button-toggle`
+- `turntable.unmixerGenericChannel2ScheduleSolo` — `button-action`
+- `turntable.unmixerGenericChannel2ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerGenericChannel3ScheduleActive` — `button-toggle`
+- `turntable.unmixerGenericChannel3ScheduleSolo` — `button-action`
+- `turntable.unmixerGenericChannel3ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerGenericChannel4ScheduleActive` — `button-toggle`
+- `turntable.unmixerGenericChannel4ScheduleSolo` — `button-action`
+- `turntable.unmixerGenericChannel4ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerScheduleCrossfadeSwitchLeftInstrumental` — `button-toggle`
+- `turntable.unmixerScheduleCrossfadeSwitchRightAcapella` — `button-toggle`
+- `turntable.unmixerThreeTrackChannel1ScheduleActive` — `button-toggle`
+- `turntable.unmixerThreeTrackChannel1ScheduleSolo` — `button-action`
+- `turntable.unmixerThreeTrackChannel1ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerThreeTrackChannel2ScheduleActive` — `button-toggle`
+- `turntable.unmixerThreeTrackChannel2ScheduleSolo` — `button-action`
+- `turntable.unmixerThreeTrackChannel2ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerThreeTrackChannel3ScheduleActive` — `button-toggle`
+- `turntable.unmixerThreeTrackChannel3ScheduleSolo` — `button-action`
+- `turntable.unmixerThreeTrackChannel3ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerTwoTrackChannel1ScheduleActive` — `button-toggle`
+- `turntable.unmixerTwoTrackChannel1ScheduleSolo` — `button-action`
+- `turntable.unmixerTwoTrackChannel1ScheduleSoloExclusive` — `button-action`
+- `turntable.unmixerTwoTrackChannel2ScheduleActive` — `button-toggle`
+- `turntable.unmixerTwoTrackChannel2ScheduleSolo` — `button-action`
+- `turntable.unmixerTwoTrackChannel2ScheduleSoloExclusive` — `button-action`
+
+### 5.6.9 metadata input keys absent in 6.0 (3)
+
+- `turntable.toggleQuantizeCueJump`
+- `turntable.toggleQuantizeLoopJump`
+- `turntable.toggleQuantizeSliceJump`
+
+### 6.0 added root preset output keys (22)
+
+- `customProcessor.beatLEDController1.beatMatchingIsMatched`
+- `customProcessor.beatLEDController1.beatMatchingNeedsToGoBackward`
+- `customProcessor.beatLEDController1.beatMatchingNeedsToGoForward`
+- `customProcessor.beatLEDController2.beatMatchingIsMatched`
+- `customProcessor.beatLEDController2.beatMatchingNeedsToGoBackward`
+- `customProcessor.beatLEDController2.beatMatchingNeedsToGoForward`
+- `customProcessor.beatLEDController3.beatMatchingIsMatched`
+- `customProcessor.beatLEDController3.beatMatchingNeedsToGoBackward`
+- `customProcessor.beatLEDController3.beatMatchingNeedsToGoForward`
+- `customProcessor.beatLEDController4.beatMatchingIsMatched`
+- `customProcessor.beatLEDController4.beatMatchingNeedsToGoBackward`
+- `customProcessor.beatLEDController4.beatMatchingNeedsToGoForward`
+- `customProcessor.pitchFaderLEDModel1.arrowDownLED`
+- `customProcessor.pitchFaderLEDModel1.arrowUpLED`
+- `customProcessor.pitchFaderLEDModel2.arrowDownLED`
+- `customProcessor.pitchFaderLEDModel2.arrowUpLED`
+- `customProcessor.pitchFaderLEDModel3.arrowDownLED`
+- `customProcessor.pitchFaderLEDModel3.arrowUpLED`
+- `customProcessor.pitchFaderLEDModel4.arrowDownLED`
+- `customProcessor.pitchFaderLEDModel4.arrowUpLED`
+- `turntable1.effects.filter.isReset`
+- `turntable2.effects.filter.isReset`
+
+### 5.6.9 root preset output keys absent in 6.0 (0)
+
+None.
+
+### 6.0 added metadata modelState references (96)
+
+- `midiModel.turntable.padModeIsSegments`
+- `mixer.crossfadeFXActiveType`
+- `mixer.crossfadeFXType`
+- `turntable.activateLoopsOnEntry`
+- `turntable.autoLoopSegmentBeatIntervalActive`
+- `turntable.bounceLoop0083BeatIntervalActive`
+- `turntable.bounceLoop0166BeatIntervalActive`
+- `turntable.bounceLoop066BeatIntervalActive`
+- `turntable.cuePointPadHasRange1`
+- `turntable.cuePointPadHasRange2`
+- `turntable.cuePointPadHasRange3`
+- `turntable.cuePointPadHasRange4`
+- `turntable.cuePointPadHasRange5`
+- `turntable.cuePointPadHasRange6`
+- `turntable.cuePointPadHasRange7`
+- `turntable.cuePointPadHasRange8`
+- `turntable.cueQuantize`
+- `turntable.effects.filter.isDefaultFilter`
+- `turntable.effects.filter.isEnabled`
+- `turntable.effects.filter.routing.fourTrackChannel1`
+- `turntable.effects.filter.routing.fourTrackChannel2`
+- `turntable.effects.filter.routing.fourTrackChannel3`
+- `turntable.effects.filter.routing.fourTrackChannel4`
+- `turntable.effects.filter.routing.genericChannel1`
+- `turntable.effects.filter.routing.genericChannel2`
+- `turntable.effects.filter.routing.genericChannel3`
+- `turntable.effects.filter.routing.genericChannel4`
+- `turntable.effects.filter.routing.isDeck`
+- `turntable.effects.filter.routing.threeTrackChannel1`
+- `turntable.effects.filter.routing.threeTrackChannel2`
+- `turntable.effects.filter.routing.threeTrackChannel3`
+- `turntable.effects.filter.routing.twoTrackChannel1`
+- `turntable.effects.filter.routing.twoTrackChannel2`
+- `turntable.effects.filter.type`
+- `turntable.effects.temporaryFilterPadFx.isReset`
+- `turntable.fx1.type`
+- `turntable.fx2.type`
+- `turntable.fx3.type`
+- `turntable.isRecordingTimeRegionsEnabled`
+- `turntable.loopRegionQuantize`
+- `turntable.magicCuePointsActive`
+- `turntable.pitchGlideTime`
+- `turntable.skipping128BeatInterval`
+- `turntable.skippingLoopInterval`
+- `turntable.skippingSegmentInterval`
+- `turntable.song.cuePoint1.hasRange`
+- `turntable.song.cuePoint10.hasRange`
+- `turntable.song.cuePoint11.hasRange`
+- `turntable.song.cuePoint12.hasRange`
+- `turntable.song.cuePoint13.hasRange`
+- `turntable.song.cuePoint14.hasRange`
+- `turntable.song.cuePoint15.hasRange`
+- `turntable.song.cuePoint16.hasRange`
+- `turntable.song.cuePoint2.hasRange`
+- `turntable.song.cuePoint3.hasRange`
+- `turntable.song.cuePoint4.hasRange`
+- `turntable.song.cuePoint5.hasRange`
+- `turntable.song.cuePoint6.hasRange`
+- `turntable.song.cuePoint7.hasRange`
+- `turntable.song.cuePoint8.hasRange`
+- `turntable.song.cuePoint9.hasRange`
+- `turntable.song.segmentSequencePlayer.isEnabled`
+- `turntable.song.segmentSequencePlayer.repeats`
+- `turntable.song.songStructure.repeatCurrentSegment`
+- `turntable.song.songStructure.segmentIsActive16_1`
+- `turntable.song.songStructure.segmentIsActive16_10`
+- `turntable.song.songStructure.segmentIsActive16_11`
+- `turntable.song.songStructure.segmentIsActive16_12`
+- `turntable.song.songStructure.segmentIsActive16_13`
+- `turntable.song.songStructure.segmentIsActive16_14`
+- `turntable.song.songStructure.segmentIsActive16_15`
+- `turntable.song.songStructure.segmentIsActive16_16`
+- `turntable.song.songStructure.segmentIsActive16_2`
+- `turntable.song.songStructure.segmentIsActive16_3`
+- `turntable.song.songStructure.segmentIsActive16_4`
+- `turntable.song.songStructure.segmentIsActive16_5`
+- `turntable.song.songStructure.segmentIsActive16_6`
+- `turntable.song.songStructure.segmentIsActive16_7`
+- `turntable.song.songStructure.segmentIsActive16_8`
+- `turntable.song.songStructure.segmentIsActive16_9`
+- `turntable.song.songStructure.segmentIsActive8_1`
+- `turntable.song.songStructure.segmentIsActive8_2`
+- `turntable.song.songStructure.segmentIsActive8_3`
+- `turntable.song.songStructure.segmentIsActive8_4`
+- `turntable.song.songStructure.segmentIsActive8_5`
+- `turntable.song.songStructure.segmentIsActive8_6`
+- `turntable.song.songStructure.segmentIsActive8_7`
+- `turntable.song.songStructure.segmentIsActive8_8`
+- `turntable1.cueQuantize`
+- `turntable1.effects.filter.isDefaultFilter`
+- `turntable1.effects.filter.isEnabled`
+- `turntable1.effects.filter.type`
+- `turntable1.loopRegionQuantize`
+- `view.state.segmentOverview`
+- `view.state.showSegmentHub`
+- `view.state.waveformZoomed`
+
+### 5.6.9 metadata modelState references absent in 6.0 (11)
+
+- `mixer.selectedActiveCrossfadeFXIndex`
+- `mixer.selectedCrossfadeFXIndex`
+- `turntable.deckQuantize`
+- `turntable.fx1.typeIndexInSourcePack`
+- `turntable.fx2.typeIndexInSourcePack`
+- `turntable.fx3.typeIndexInSourcePack`
+- `turntable.shouldQuantizeCueJump`
+- `turntable.shouldQuantizeLoopJump`
+- `turntable.shouldQuantizeSliceJump`
+- `turntable1.deckQuantize`
+- `view.state.waveformZoomFactor`
+
+### 6.0 added metadata modelValue references (4)
+
+- `mixer.filterResonance`
+- `turntable.effects.temporaryFilterPadFx.currentValue`
+- `turntable.pitchGlideTime`
+- `view.state.activeWaveformZoomFactorNormalized`
+
+### 5.6.9 metadata modelValue references absent in 6.0 (0)
+
+None.
 
 ## How to read keys and MIDI addresses
 

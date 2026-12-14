@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Threading;
 using S4Bridge.Core;
 using S4Bridge.Models;
 
@@ -13,8 +15,59 @@ internal sealed partial class SettingsView
     private Button? bloopDownload;
     private Button? bloopMore;
     private TextBlock? bloopInstallHint;
+    private Control? djayProfile;
+    private Control? djayOptions;
+    private Control? loopRefresh;
+    private TextBlock mappingStatus = null!;
+    private bool? checkedProfile;
+    private int mappingRequest;
+
+    private static string? MappingDirectory()
+    {
+        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+        return string.IsNullOrWhiteSpace(music) ? null : Path.Combine(music, "djay", "MIDI Mappings");
+    }
+
+    internal void RefreshMappingStatus(bool force = false)
+    {
+        var run = host.Store.Editor.Run;
+        bool? profile = host.SelectedMode == BridgeMode.NiBridge || run.Profile == "full"
+            ? host.ExportAssignable : null;
+        mappingStatus.IsVisible = profile.HasValue;
+        if (!force && checkedProfile == profile) return;
+        checkedProfile = profile;
+        var request = ++mappingRequest;
+        if (profile is not bool assignable) return;
+        var reference = Path.Combine(Path.GetDirectoryName(host.Executable)!, DjayMapping.FileName(assignable));
+        mappingStatus.Text = "Checking installed mappings…";
+        mappingStatus.FontWeight = FontWeight.Normal;
+        _ = CheckAsync();
+
+        async Task CheckAsync()
+        {
+            var result = await Task.Run(() => MappingDirectory() is { } directory
+                ? DjayMappingInventory.Check(directory, reference) : MappingStatus.Unverifiable)
+                .ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (request != mappingRequest) return;
+                var name = assignable ? "djay 6" : "djay 5";
+                mappingStatus.FontWeight = result == MappingStatus.Compatible ? FontWeight.Normal : FontWeight.SemiBold;
+                mappingStatus.Text = result switch
+                {
+                    MappingStatus.Compatible => $"Compatible {name} mapping found. Check that it’s selected in djay.",
+                    MappingStatus.Missing => $"No {name} mapping found. Install a new copy before using this profile.",
+                    MappingStatus.Incomplete => $"Found an incompatible mapping for {name}. Install a new copy under a different filename.",
+                    _ => $"Couldn’t verify the installed {name} mapping. Check it in djay or install a new copy."
+                };
+            });
+        }
+    }
     private Control BridgeTab()
     {
+        mappingStatus = UiTheme.Text("");
+        checkedProfile = null;
+        ++mappingRequest;
         var run = host.Store.Editor.Run;
         modeControl = fields.Choice("Bridge mode", ModeName(host.SelectedMode),
             ["Direct HID", "NI Bridge"], ChangeMode);
@@ -40,6 +93,25 @@ internal sealed partial class SettingsView
         {
             operation.Add(UiTheme.Text("NI Bridge uses all controls and runs until Stop or Quit.", true));
         }
+        var djay6Profile = DjayMapping.Configuration;
+        djayProfile = fields.Choice("Djay profile", run.Djay6Assignable ? djay6Profile : DjayMapping.Djay5Profile,
+            [DjayMapping.Djay5Profile, djay6Profile], value => run.Djay6Assignable = value == djay6Profile);
+        operation.Add(djayProfile);
+        operation.Add(UiTheme.Text("For djay 6, choose the versioned Traktor Kontrol S4 MK3 Bridge profile. Stop the bridge before switching profiles.", true));
+        loopRefresh = fields.Toggle("Refresh loop lengths at startup (Experimental)", run.OscLoopRefresh,
+            v => run.OscLoopRefresh = v);
+        djayOptions = UiTheme.SectionView("djay 6",
+            UiTheme.Text($"Select {DjayMapping.Configuration} in djay. Ready does not confirm the mapping or FX feedback."),
+            UiTheme.Text(host.SelectedMode == BridgeMode.NiBridge
+                ? "Use Shift + FX on the S4 to edit assignments. Both modes share saved assignments."
+                : "Direct HID uses saved assignments. Switch to NI Bridge to use the on-screen menus.", true),
+            fields.Toggle("Apply FX knobs when changing target decks", run.FxTakeover, v => run.FxTakeover = v),
+            UiTheme.Text("Off uses pickup. Takeover can change active effects immediately.", true),
+            fields.Toggle("Receive inactive loop length via OSC", run.OscEnabled, v => run.OscEnabled = v),
+            fields.Number("OSC port on 127.0.0.1", () => run.OscPort, v => run.OscPort = (int)v!, 1, 65535, true),
+            UiTheme.Text("In djay → Settings → Advanced → OSC, check “Sending to”. If it shows a different port, click Restart there. Change the loop length once to update the display.", true),
+            loopRefresh,
+            UiTheme.Text("Quickly increases and restores loop size once on startup to get refresh from DJay over OSC. Refresh can change the loop length if feedback is interrupted. Check before playing.", true));
         bloopState = UiTheme.Text("");
         bloopDetail = UiTheme.Text("", true);
         bloopCheck = Action("Check again", host.RefreshBloopAsync);
@@ -53,8 +125,10 @@ internal sealed partial class SettingsView
         return UiTheme.BodyView(
             bloopNotice,
             UiTheme.SectionView("Bridge operation", [.. operation]),
+            djayOptions,
             UiTheme.SectionView("Djay mapping",
-                UiTheme.Text($"With the bridge running, select this Windows mapping for {BloopEndpoint.PortName} in Djay. Existing mappings are never replaced."),
+                mappingStatus,
+                UiTheme.Text($"With the bridge running, select the Windows mapping for {BloopEndpoint.PortName} in djay. Existing mappings are never replaced."),
                 UiTheme.Actions(Action("Install Djay mapping...", () => ExportMappingAsync(true)),
                     Action("Export mapping...", () => ExportMappingAsync(false)),
                     Action("Check controller", () => { host.Check(); return Task.CompletedTask; })),
@@ -106,7 +180,7 @@ internal sealed partial class SettingsView
         var saved = host.Store.Saved;
         var launched = host.LaunchedPreferences;
         static string Values(Preferences preferences) =>
-            $"{ModeName(preferences.Run.Mode)}, profile: {(preferences.Run.Mode == BridgeMode.NiBridge ? "full" : preferences.Run.Profile)}, log: {preferences.Run.LogLevel}" +
+            $"{ModeName(preferences.Run.Mode)}, profile: {(preferences.Run.Mode == BridgeMode.NiBridge ? "full" : preferences.Run.Profile)}, djay mapping: {(preferences.Run.Djay6Assignable ? "6" : "5")}, log: {preferences.Run.LogLevel}" +
             (preferences.Run.Mode == BridgeMode.DirectHid
                 ? $", wheel tension: {preferences.Tension.Tension}, target RPM: {preferences.Jog.PlatterTargetRpm}"
                 : ", platters managed by NI");

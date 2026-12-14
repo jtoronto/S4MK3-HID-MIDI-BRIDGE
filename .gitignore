@@ -3,6 +3,7 @@
 /wireshark_captures
 /dist/
 /macos/.build/
+/macos/.swiftpm
 .omo
 generated-images
 .vscode
@@ -15,3 +16,4 @@ __pycache__/
 .slim/worktrees/
 .slim/worktrees.json
 # END oh-my-opencode-slim worktrees
+.opencode

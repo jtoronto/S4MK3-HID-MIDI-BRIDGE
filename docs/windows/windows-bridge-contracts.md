@@ -13,12 +13,82 @@ numbers below identify the contract's baseline. Transport selection and managed
 STOP/status are now implemented; the current Windows default is BLOOP, with
 LoopBe retained as an explicit alternative.
 
+### Source-only djay 6 assignable profile
+
+The Rust worker supports an additional BLOOP layout. This section supersedes
+the original address partition below **only** for `--djay6-assignable`.
+The Windows source app defaults to djay 6 for a fresh profile or settings
+without a saved choice. Explicit djay 5 choices are preserved. Both BLOOP
+mappings ship in the integration package. The CLI still requires the flag.
+
+Offline export on macOS or Windows (use a new path):
+
+```sh
+s4mk3-hid-midi-bridge --midi-backend bloop --djay6-assignable \
+  --generate-mapping "S4 MK3 Bridge Windows djay 6.djayMidiMapping"
+```
+
+Pass the same `--jog-config PATH` as the runtime when applicable. The device
+is **Traktor S4 MK3 Bridge (BLOOP)** for both profiles. The djay 6 configuration
+is **Traktor Kontrol S4 MK3 Bridge &lt;release version&gt;**, from Cargo's full
+version. Choose a fresh filename and keep user mappings. Export does not
+open a port, load assignments or require a controller.
+
+The host passes `--djay6-assignable` for full djay 6 launches in either
+mode. Only NI Bridge (`--ni-decks`) provides the on-screen menus.
+Use a separate `--djay6-fx-config PATH` for assignments; the sibling
+`PATH` with extension `deck-fx-selection.json` holds All/Favorites.
+Default retargeting is pickup; `--djay6-fx-retarget takeover` opts in.
+`--djay6-osc-port PORT` is optional. Experimental startup loop refresh
+requires a further `--djay6-osc-loop-refresh` and defaults off. The fixed
+`--djay6` prototype is CoreMIDI-only. BLOOP reception uses the selected
+profile before controller initialization. The endpoint cannot identify
+which mapping is selected in djay; select the matching configuration.
+
+Startup FX sync on BLOOP requires both playback feedback (also sent by
+the djay 5 mapping) and a reply specific to the assignable FX mapping,
+in either order. Any deck's Mixer FX enable or selection, resonance or
+Favorite reply qualifies, including inactive state. No particular effect,
+deck, cue bank, loaded track or OSC message is required. A sampled strip
+sends its startup snapshot once. If all profile-specific FX replies are
+missing, the snapshot stays pending; there is no timeout that guesses
+the profile. This is session evidence, not detection of subsequent mapping
+changes. Restart the bridge after switching away and back.
+
+Additional routes (one-based channels; A–D in order):
+
+- On channels 13–16, CC 5–20 report Mixer FX enable and the 15 selections
+  (canonical CC 39–54), CC 114–116 report extra jump sizes, CC 117 reports
+  Magic Cue, and Note 118 reports approaching end. Stem CC 51–69 and
+  channel 7 `turntableN.isPlaying` CC 4–7 retain their Windows meanings.
+  Filter Resonance reports on channel 5 CC 32.
+- Favorites use 64 entries per slot. Slot 1 uses channels 9–12 and slot 2
+  uses 13–16, Notes 64–127, except slot 1 Notes 80–94 move to deck channels
+  1–4 Notes 106–120 and slot 2 Note 118 moves to deck Note 121. These
+  exceptions avoid stem commands and track-end replies. Slot 3 uses channels
+  6, 7, 8 Notes 64–127 for A, B, C and channel 8 Notes 0–63 for D, except
+  D Notes 0–3 move to channel 4 Notes 122–125 to avoid mixer PFL replies.
+- Favorites replies are CCs, independent of those Note moves. Slots 1 and
+  3 use their original channels and numbers. Slot 2 uses channels 1–4 CC
+  46–103 then 110–115, skipping snapshot commands 104–109. Explicit embedded
+  reply type/data/channel take precedence over parent command fields.
+
+The offline queue regressions compare each serialized reply with the
+CoreMIDI cache address, exercise real decoding and cache updates, and check
+command echoes including releases. This does not establish Windows delivery,
+djay import, physical behavior or timing. As in the
+[development guide](../guides/djay-6-macos-development.md), the Magic Cue
+lamp can stay cyan if djay omits the off report. Only a received zero
+clears the reported bank; a toggle or pad release is not confirmation.
+Live `isPlaying` delivery on djay 6 for Windows and the resulting playback
+authorization still require an attended check.
+
 ## 1. Transport, CLI and identity
 
 `src/midi_transport.rs` owns the concrete
 `midir::MidiOutputConnection` and `MidiInputConnection<Decoder>` lifetimes.
 Windows WinMM connects to exactly one input and exactly one output named
-`S4 MK3 Bridge BLOOP`, or `LoopBe Internal MIDI` for the explicitly selected
+`Traktor S4 MK3 Bridge (BLOOP)`, or `LoopBe Internal MIDI` for the explicitly selected
 legacy backend. Zero or ambiguous matches fail with direction and
 candidate identities. Open the receive callback before exposing the send port
 or reporting readiness. Close every acquired handle on partial failure.
@@ -58,7 +128,7 @@ the new flag. Unmanaged stdin EOF retains current behavior.
 
 Native names remain `S4 MK3 MIDI` (minimal), `S4 MK3 MIDI Full` (full,
 both directions), and `S4 MK3 Bridge.djayMidiMapping`. Windows full mapping
-is `S4 MK3 Bridge Windows.djayMidiMapping`, endpoint `S4 MK3 Bridge BLOOP`
+is `S4 MK3 Bridge Windows.djayMidiMapping`, endpoint `Traktor S4 MK3 Bridge (BLOOP)`
 (`LoopBe Internal MIDI` only for an explicit LoopBe export).
 Do not install the full mapping as a claim of minimal-profile equivalence:
 minimal faders have different channels. Generator output stays create-new-only

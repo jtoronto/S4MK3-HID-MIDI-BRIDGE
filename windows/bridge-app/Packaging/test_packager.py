@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import struct
 import subprocess
@@ -52,6 +53,7 @@ def packager(tmp_path_factory: pytest.TempPathFactory) -> tuple[str, Path]:
     core = build / "Core"
     core.mkdir()
     shutil.copy2(PROJECT.parent.parent / "Core" / "BloopEndpoint.cs", core / "BloopEndpoint.cs")
+    shutil.copy2(PROJECT.parent.parent / "Core" / "DjayMapping.cs", core / "DjayMapping.cs")
     result = subprocess.run(
         [
             dotnet,
@@ -73,18 +75,33 @@ def packager(tmp_path_factory: pytest.TempPathFactory) -> tuple[str, Path]:
     return dotnet, build / "bin" / "S4Package.dll"
 
 
+@pytest.fixture(scope="session")
+def mappings(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
+    root = tmp_path_factory.mktemp("bloop-mappings")
+    binary = "s4mk3-hid-midi-bridge" + (".exe" if os.name == "nt" else "")
+    engine = os.environ.get("S4_TEST_GENERATOR") or PROJECT.parents[3] / "target" / "debug" / binary
+    files = []
+    for suffix in ("", " djay 6"):
+        path = root / f"S4 MK3 Bridge Windows{suffix}.djayMidiMapping"
+        flags = ["--djay6-assignable"] if suffix else []
+        subprocess.run(
+            [engine, "--midi-backend", "bloop", *flags, "--generate-mapping", path],
+            check=True, timeout=30,
+        )
+        files.append(path)
+    return files
+
+
 @pytest.fixture
-def inputs(tmp_path: Path) -> dict[str, Path]:
+def inputs(tmp_path: Path, mappings: list[Path]) -> dict[str, Path]:
     app = tmp_path / "app"
     resources = app / "Resources"
     resources.mkdir(parents=True)
     (app / "S4Bridge.exe").write_bytes(pe_image(1))
     (resources / "s4mk3-hid-midi-bridge.exe").write_bytes(pe_image(2))
     (resources / "screen-access.json").write_text("{}", encoding="utf-8")
-    (resources / "S4 MK3 Bridge Windows.djayMidiMapping").write_text(
-        "<plist><dict><key>endpointName</key><string>S4 MK3 Bridge BLOOP</string></dict></plist>",
-        encoding="utf-8",
-    )
+    for mapping in mappings:
+        shutil.copy2(mapping, resources / mapping.name)
     supervisor = tmp_path / "supervisor.exe"
     worker = tmp_path / "worker.exe"
     supervisor.write_bytes(pe_image(3))
@@ -186,6 +203,9 @@ def run_packager(
 def test_private_screen_package_succeeds_without_either_inventory(
     packager: tuple[str, Path], inputs: dict[str, Path]
 ) -> None:
+    # Negative cases edit plist objects. Verify reserialization alone is valid.
+    for path in (inputs["app"] / "Resources").glob("*.djayMidiMapping"):
+        path.write_bytes(plistlib.dumps(plistlib.loads(path.read_bytes()), sort_keys=False))
     result = run_packager(packager, inputs, "", engine_inventory_path="")
     assert result.returncode == 0, result.stderr
     app = inputs["app"]
@@ -207,14 +227,108 @@ def test_package_rejects_invalid_optional_engine_inventory(
     assert not (inputs["app"] / "runtime-manifest.json").exists()
 
 
-@pytest.mark.parametrize("endpoint", ["LoopBe Internal MIDI", "Unrelated MIDI"])
+@pytest.mark.parametrize("failure", [
+    "missing", "legacy", "wrong version", "favorite echo", "wrong cue CC", "wrong end note",
+])
+def test_rejects_wrong_assignable_mapping(
+    packager: tuple[str, Path], inputs: dict[str, Path], failure: str
+) -> None:
+    resources = inputs["app"] / "Resources"
+    mapping = resources / "S4 MK3 Bridge Windows djay 6.djayMidiMapping"
+    if failure == "missing":
+        mapping.unlink()
+    elif failure == "legacy":
+        shutil.copy2(resources / "S4 MK3 Bridge Windows.djayMidiMapping", mapping)
+    else:
+        doc = plistlib.loads(mapping.read_bytes())
+        if failure == "wrong version":
+            doc["name"] += " (stale)"
+        elif failure == "favorite echo":
+            first = next(r for r in doc["controls"] if r["keyPath"] == "turntable1.fx1SelectFavorite")
+            first["output"]["midiMessageType"] = 1
+        else:
+            key = "magicCuePointsActive" if failure == "wrong cue CC" else "display.isApproachingEndOfSong"
+            row = next(r for r in doc["outputs"] if r["keyPath"] == f"turntable1.{key}")
+            row["midiData"] = 119
+        mapping.write_bytes(plistlib.dumps(doc, sort_keys=False))
+    result = run_packager(packager, inputs, "", engine_inventory_path="")
+    assert result.returncode != 0
+    assert not (inputs["app"] / "runtime-manifest.json").exists()
+
+
+@pytest.mark.parametrize("index", [0, 17, 63])
+@pytest.mark.parametrize("edit", ["missing", "wrong type", "swapped"])
+def test_package_rejects_corrupt_favorite_index(
+    packager: tuple[str, Path], inputs: dict[str, Path], index: int, edit: str
+) -> None:
+    mapping = inputs["app"] / "Resources" / "S4 MK3 Bridge Windows djay 6.djayMidiMapping"
+    doc = plistlib.loads(mapping.read_bytes())
+    key = {0: "turntable1.fx1SelectFavorite", 17: "turntable3.fx2SelectFavorite", 63: "turntable4.fx3SelectFavorite"}[index]
+    bank = [r for r in doc["controls"] if r["keyPath"] == key]
+    assert [r["actionParameter"] for r in bank] == list(range(64))
+    if edit == "missing":
+        del bank[index]["actionParameter"]
+    elif edit == "wrong type":
+        bank[index]["actionParameter"] = str(index)
+    else:
+        other = (index + 1) % 64
+        bank[index]["actionParameter"], bank[other]["actionParameter"] = other, index
+    mapping.write_bytes(plistlib.dumps(doc, sort_keys=False))
+    result = run_packager(packager, inputs, "", engine_inventory_path="")
+    assert result.returncode != 0
+    assert not (inputs["app"] / "runtime-manifest.json").exists()
+
+
+@pytest.mark.parametrize("suffix", ["", " djay 6"])
+@pytest.mark.parametrize("edit", [
+    "keys only", "missing data", "string data", "invalid data", "invalid type", "invalid channel",
+    "echo", "duplicate reply", "wrong playback", "drop command", "drop reply", "drop embedded",
+])
+def test_package_rejects_invalid_wire_addresses(
+    packager: tuple[str, Path], inputs: dict[str, Path], suffix: str, edit: str
+) -> None:
+    mapping = inputs["app"] / "Resources" / f"S4 MK3 Bridge Windows{suffix}.djayMidiMapping"
+    doc = plistlib.loads(mapping.read_bytes())
+    play = next(r for r in doc["controls"] if r["keyPath"] == "turntable1.playPause")
+    if edit == "keys only":
+        for name in ("controls", "outputs"):
+            doc[name] = [{"keyPath": r["keyPath"]} for r in doc[name]]
+    elif edit == "missing data":
+        del play["midiData"]
+    elif edit == "string data":
+        play["midiData"] = "0"
+    elif edit == "invalid data":
+        play["midiData"] = 128
+    elif edit == "invalid type":
+        play["midiMessageType"] = 2
+    elif edit == "invalid channel":
+        play["midiChannel"] = 16
+    elif edit == "echo":
+        play["output"]["midiChannel"] = 0
+    elif edit == "duplicate reply":
+        play["output"]["midiChannel"] = 13
+    elif edit == "wrong playback":
+        next(r for r in doc["outputs"] if r["keyPath"] == "turntable1.isPlaying")["midiData"] = 8
+    elif edit == "drop command":
+        doc["controls"].remove(next(r for r in doc["controls"] if r["keyPath"] == "turntable2.pitchBendMove"))
+    elif edit == "drop reply":
+        doc["outputs"].remove(next(r for r in doc["outputs"] if r["keyPath"] == "turntable3.song.loadingSuccess"))
+    elif edit == "drop embedded":
+        del next(r for r in doc["controls"] if "output" in r and not r["keyPath"].endswith("playPause"))["output"]
+    mapping.write_bytes(plistlib.dumps(doc, sort_keys=False))
+    result = run_packager(packager, inputs, "", engine_inventory_path="")
+    assert result.returncode != 0
+    assert not (inputs["app"] / "runtime-manifest.json").exists()
+
+
+@pytest.mark.parametrize("endpoint", ["LoopBe Internal MIDI", "Unrelated MIDI", "S4 MK3 Bridge BLOOP"])
 def test_package_rejects_foreign_mapping_despite_matching_decoy(
     packager: tuple[str, Path], inputs: dict[str, Path], endpoint: str
 ) -> None:
     mapping = inputs["app"] / "Resources" / "S4 MK3 Bridge Windows.djayMidiMapping"
     mapping.write_text(
         f"<plist><dict><key>endpointName</key><string>{endpoint}</string>"
-        "<key>decoy</key><string>S4 MK3 Bridge BLOOP</string></dict></plist>",
+        "<key>decoy</key><string>Traktor S4 MK3 Bridge (BLOOP)</string></dict></plist>",
         encoding="utf-8",
     )
     result = run_packager(packager, inputs, "", engine_inventory_path="")

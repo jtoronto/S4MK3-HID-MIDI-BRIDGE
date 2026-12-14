@@ -64,11 +64,12 @@ internal sealed partial class SettingsView
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion.Split('+', 2)[0];
         var build = assembly.GetName().Version!.Revision;
+        rawReports = fields.Toggle("Raw HID reports", run.RawReports, v => run.RawReports = v);
         var controls = new List<Control>
         {
             UiTheme.SectionView("Version and log detail",
                 UiTheme.Selectable($"S4 MK3 Bridge {version} (build {build}) | .NET 10 | Avalonia 11.3.8"),
-                level, fields.Toggle("Raw HID reports", run.RawReports, v => run.RawReports = v)),
+                level, rawReports, UiTheme.Text("Raw reports are suspended for the full djay 6 profile.", true)),
             UiTheme.SectionView("Live platter diagnostics", platter,
                 UiTheme.Text("Physical RPM and outgoing MIDI CC4 counts/s, not audible Djay playback speed. Diagnostics continue while Settings is hidden.", true))
         };

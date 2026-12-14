@@ -3,23 +3,30 @@
 Use this guide to DJ with the S4 MK3, understand the custom mappings, and
 recognize what its lights and screens are telling you.
 
-This guide describes the full-controller app. Features and available downloads
-vary by version and platform; check your package's release notes. Always use
-the app and its matching mapping together, importing updates under a new name
-to preserve custom mappings.
+This guide covers **0.6.0-beta.1**. If you’re upgrading, start with
+[Choose your djay profile](#choose-your-djay-profile). The djay 6 profile
+changes what **FILTER**, channel **ON**, **HOTCUE** and **REC** do.
+Older downloads may not offer that profile. See [what changed](releases/notes/release-0.6.0-beta.1.md).
 
 ## Contents
 
 - [One-time setup](#one-time-setup)
+  - [Choose your djay profile](#choose-your-djay-profile)
+  - [macOS setup](#macos-setup)
   - [Windows setup](#windows-setup)
 - [Start and finish a set](#start-and-finish-a-set)
 - [Deck focus and transport](#deck-focus-and-transport)
 - [Browse, preview and load](#browse-preview-and-load)
 - [Loops and beat jumps](#loops-and-beat-jumps)
+  - [Show the next loop length with OSC](#show-the-next-loop-length-with-osc)
 - [Mixing, cueing and Neural Mix EQ](#mixing-cueing-and-neural-mix-eq)
+- [Controller Settings in djay 6](#controller-settings-in-djay-6)
 - [Manual FX strips](#manual-fx-strips)
+  - [Browse your favorite effects](#browse-your-favorite-effects)
 - [Mixer Instant FX](#mixer-instant-fx)
+  - [Assign and play effects in djay 6](#assign-and-play-effects-in-djay-6)
 - [Pads and sample banks](#pads-and-sample-banks)
+  - [Magic Cue Points and pre-triggering](#magic-cue-points-and-pre-triggering)
 - [Jog wheels and feel](#jog-wheels-and-feel)
   - [Testing motorized playback](#testing-motorized-playback)
 - [Screens and feedback](#screens-and-feedback)
@@ -34,19 +41,45 @@ powered S4 MK3 connected by USB. Use one bridge instance at a time. The bridge
 handles controls, not audio: in Djay, select the S4's audio interface and
 route **Main** to your speakers and **Pre-cue** to your headphones.
 
+### Choose your djay profile
+
+Stop the bridge before choosing a profile in **Settings → Bridge**. Match
+the profile to your version of djay. **Controller mode** (Mac) or **Bridge
+mode** (Windows) is a separate choice about the platters and screens.
+
+The choices are the same in **Profile** on Mac and **Djay profile** on
+Windows. New installations default to **djay 6**. If you saved a profile,
+the bridge keeps it.
+
+| Version | Profile on either computer | Mac MIDI device | Windows MIDI device |
+| --- | --- | --- | --- |
+| djay 6 | **Traktor Kontrol S4 MK3 Bridge 0.6.0-beta.1** | **Traktor Kontrol S4 MK3 Bridge (djay 6)** | **Traktor S4 MK3 Bridge (BLOOP)** |
+| djay 5 | **Djay 5 — Full controller + LED feedback** | **S4 MK3 MIDI Full** | **Traktor S4 MK3 Bridge (BLOOP)** |
+
+**Upgrading to djay 6?** Install a fresh mapping from the app on that
+computer. In djay’s MIDI settings choose **Traktor Kontrol S4 MK3 Bridge
+0.6.0-beta.1** under the device above. The version is inside the mapping:
+renaming an older file won’t update it. Keep your old mapping under its
+original name so you can switch back. If you used a separate Mac development
+app, quit it first; the regular app uses its own preferences.
+
+**Bridge → Djay mapping** checks files on disk, not which one djay is
+using. A warning won’t block Start. If a file is missing or incompatible,
+install a new copy. Even with a compatible file, check the selection in djay.
+
 ### macOS setup
 
 1. On an Apple Silicon Mac, [install the app](../README.md#download-and-install)
    and open it. Quit any older bridge instance first.
-2. In Settings, select **Full controller + LED feedback** and turn off
+2. Choose the [profile above](#choose-your-djay-profile) and turn off
    **Stop after a fixed duration** for normal DJ use.
 3. Choose a bridge mode while stopped and click **Start bridge**. Follow the
    screen instructions below if you want to use the displays.
 4. Choose **Install Djay mapping...**, save under a new filename and complete
    Djay's import. Preserve your existing custom mappings.
-5. In Djay, open **MIDI > Configure S4 MK3 MIDI Full**, enable the device and
-   select the imported **S4 MK3 Bridge** configuration. Its name may have a
-   number appended.
+5. In djay’s MIDI settings, enable the device for your profile and select
+   the versioned configuration for djay 6 or **S4 MK3 Bridge** for djay 5.
+   Djay may append a number after repeated imports.
 6. Stop and start the bridge after selecting a different mapping. Confirm
    controls and headphone cue before using the speakers.
 
@@ -65,8 +98,12 @@ unavailable:
    install it or switch to another MIDI connection automatically.
 
 LoopBe1, loopMIDI and a separate connection-creation utility are not required.
-The bridge creates **S4 MK3 Bridge BLOOP** when it starts and removes its
+The bridge creates **Traktor S4 MK3 Bridge (BLOOP)** when it starts and removes its
 connection after it stops.
+
+**Upgrading on Windows?** If your mapping was for **S4 MK3 Bridge BLOOP**,
+install a fresh copy for the renamed device, even if the mapping version
+already matches. This applies to both profiles. Keep your old files.
 
 For **NI Bridge**, install Traktor first to provide the controller driver
 and **NIHardwareService**. Close Traktor while using Djay, but leave
@@ -93,21 +130,28 @@ Set up and start the bridge:
 
 1. Connect and power the S4. Close Djay, Traktor and any other bridge instance.
    In **Bridge**, choose **Direct HID** or **NI Bridge** while stopped.
-   Select the **full** profile for Direct HID; NI Bridge uses full.
+   Select **full** for Direct HID; NI Bridge uses full. Set **Djay profile**
+   to match your version of djay.
 2. Start the bridge and wait for **Bridge: ready**. Starting the bridge
-   creates **S4 MK3 Bridge BLOOP**.
-3. Choose **Install Djay mapping...** and complete the import in Djay. In
-   Djay's MIDI settings, select the imported Windows mapping for **S4 MK3
-   Bridge BLOOP**. Use the mapping generated by this Windows app, not a Mac
-   or older LoopBe mapping. Keep custom mappings under their existing names;
-   for manual export, choose a new filename.
-4. Check playback and headphone cue lights against Djay. **Bridge: ready**
-   confirms the connection, not that Djay has sent feedback. If initial
+   creates **Traktor S4 MK3 Bridge (BLOOP)**.
+3. Choose **Install Djay mapping...**, save under a new filename and
+   complete the import in djay. Select the matching configuration under
+   **Traktor S4 MK3 Bridge (BLOOP)**. Both profiles use that same device.
+4. Check PLAY, headphone CUE and FX lights against djay. If you restart
+   the bridge with djay open, both full controller modes listen for these
+   updates as soon as the MIDI port appears. **Bridge: ready**
+   confirms the connection, not that djay has sent feedback. If initial
    feedback is missing, save the diagnostics, then fully quit and reopen
    Djay while the bridge remains ready. Do not rely on switching mappings
    to refresh it.
 5. In NI Bridge, check **Screens: active** and the actual displays. Confirm
    controls and headphone cue before using the speakers.
+
+**Install** opens the saved file for import. **Export mapping...** just saves
+it. If the suggested name is already taken in **Music → djay → MIDI
+Mappings**, the bridge suggests a numbered copy. Existing files aren’t replaced.
+
+![Windows Save As suggesting a second copy of the djay 6 mapping in MIDI Mappings](images/windows-mapping-save.png)
 
 ### Choose a mode and set up screens
 
@@ -159,8 +203,11 @@ See the [screen-driver guide](guides/screen-driver-handover.md).
 6. Cue a track through headphones, confirm the selected deck, then bring its
    channel volume into the mix.
 
+**With djay 6, check the two top FX strips before starting.** Once feedback
+arrives, the bridge applies their physical knob positions once to their
+assigned decks, including dry/wet for all three slots. Start with outputs low.
 Later mouse edits stay in place until you move the corresponding control.
-Shared FX knobs use pickup instead of jumping to their physical positions.
+See [FX pickup and takeover](#pick-up-a-software-value-without-a-jump).
 See [startup and pickup details](guides/controls-state-sync.md).
 
 ### When finished
@@ -249,8 +296,8 @@ stop it in Djay before trying another hold.
 
 ## Loops and beat jumps
 
-LOOP length and MOVE jump length are independent. Each logical deck keeps its
-own values in Djay.
+Each deck keeps its own LOOP and MOVE lengths in djay. They’re independent
+unless you select **LOOP SIZE** for MOVE in djay 6.
 
 ### Set a loop
 
@@ -260,9 +307,38 @@ own values in Djay.
 4. Shift+LOOP turn moves the loop region. Shift+LOOP press uses **Reloop**
    to reactivate a stored loop range.
 
-On the S4, LOOP shows the active length with green fill, or **OFF** when no
-loop is active. It does not show the preselected inactive length; look at
-Djay's selector while choosing that.
+On the S4, green means the loop is running. A number on a dark background
+is the selected length for the next loop. **OFF** means looping is off and
+the bridge hasn’t received an inactive length.
+
+### Show the next loop length with OSC
+
+In **djay 6**, OSC lets the S4 display a length before you start a loop.
+Loop controls, active loop feedback and beat jumps work without it. You
+need working screens: on Windows choose **NI Bridge**.
+
+1. While stopped, open **Settings → Bridge**. Enable **Show inactive loop
+   length via OSC** on Mac or **Receive inactive loop length via OSC** on
+   Windows. Leave the port at `19100` unless you need another one.
+2. Save and start the bridge. In **djay → Settings → Advanced → OSC**, enable
+   OSC and set the destination to `127.0.0.1` and the same port.
+3. Check **Sending to**, not just the Port box. If it still shows the old
+   destination, click **Restart** in djay’s OSC section.
+4. With looping off, turn **LOOP** one step and back on each deck. Djay
+   may not send a length until you change it.
+
+| Port entered, but still sending to 10000 | After Restart: sending to 19100 |
+| --- | --- |
+| ![Windows djay OSC settings showing port 19100 and an active destination of 10000](images/djay-windows-osc-before.png) | ![The status now reads Sending to 127.0.0.1:19100](images/djay-windows-osc-after.png) |
+
+| Selected: 8 beats, loop off | Active: 4 beats, green tile |
+| --- | --- |
+| ![PHRASE jump and inactive 8-beat loop](images/s4-djay6-phrase-inactive-8.png) | ![LOOP SIZE jump and active green 4-beat loop](images/s4-djay6-loop-size-active-4.png) |
+
+Leave **Refresh loop lengths at startup (Experimental)** off for a set.
+On paused decks with looping off, it can briefly increase the length to get
+feedback, then reverse the change. If feedback is interrupted, the length
+may stay changed. Check it before playing.
 
 ### Choose a jump length and move
 
@@ -280,9 +356,14 @@ For example, choose an 8-beat jump, then turn MOVE normally for 8-beat moves.
 Hold Shift while turning MOVE for 1-beat adjustments, including while SELECT
 is active. The bridge restores the **last confirmed** jump length afterward.
 
-If JUMP is `?`, the previous size is not known reliably. Shift+MOVE still
-selects and jumps one beat, but cannot restore an unknown size. Establish a
-confirmed size first. Manual loop-in/out is not mapped.
+Djay 6 also reports **128**, **PHRASE** and **LOOP SIZE**. Choose **LOOP
+SIZE** if you want jumps to follow the loop length. Other jump lengths
+stay independent.
+
+If JUMP is `?`, confirm a size before relying on **Shift+MOVE**. In djay 6,
+it jumps by djay’s current size instead of changing a value it can’t restore.
+In djay 5, it selects one beat but can’t restore the unknown size.
+Manual loop-in/out is not mapped.
 
 ## Mixing, cueing and Neural Mix EQ
 
@@ -310,6 +391,12 @@ assignments for **all decks**, not just the channel you changed.
 ![Djay asking whether to restore the default assignment for all decks, with Keep and Restore buttons](images/djay-crossfader-thru-warning.png)
 
 ### Change a channel's EQ mode
+
+**Djay 6:** select the deck and use **Stems EQ** in
+[Controller Settings](#controller-settings-in-djay-6). With no S4 screens,
+change the EQ mode in djay. The mixer **FILTER** button is now assignable.
+
+**Djay 5:**
 
 1. Press the mixer **Filter** button. It flashes cyan, waiting for a deck.
 2. Press that channel's **ON** button to toggle its normal/Neural Mix EQ mode.
@@ -383,13 +470,43 @@ Check levels, cueing and FX before using an external source live. Full mixer
 behavior across all inputs, phono behavior and four simultaneous external
 sources haven't all been verified.
 
+## Controller Settings in djay 6
+
+For the left side, press **A+C** together. For the right, press **B+D**.
+The menu opens for the deck already selected on that side. When the menu
+is available, a single deck button switches decks on release so you can
+press the pair without accidentally switching decks.
+
+Turn **MOVE** to highlight a row, press **LOOP** to select or confirm,
+and press **MOVE** to cancel or go back. Use the controls beside the menu.
+These are the same controls you’ll use to [assign mixer effects](#assign-and-play-effects-in-djay-6).
+
+| Deck and global settings | Editing filter resonance |
+| --- | --- |
+| ![Deck C Settings with Stems EQ on and Global controls below](images/s4-djay6-settings.png) | ![Filter Resonance editor showing a proposed 100 percent value](images/s4-djay6-resonance-edit-100.png) |
+
+- **Stems EQ** switches the named deck between normal EQ and Neural Mix EQ.
+  Check the name at the top before pressing **LOOP**.
+- **Filter Resonance** applies across decks. Turn slowly for small changes
+  or quickly for a bigger adjustment. The marks at 30%, 50% and 80% are
+  guides. **SAVED** means the edit was sent; the gauge follows djay’s
+  reply. Changing a preset in djay may leave the previous reading on the S4.
+- **Deck FX Selection** chooses [All or Favorites](#browse-your-favorite-effects)
+  for both top strips.
+
+Use **NI Bridge** on either platform or **Direct HID** with screens enabled
+on Mac. Wait for the displays to come up. In Windows Direct HID you can use
+saved assignments but can’t open these menus. To edit them, stop the bridge,
+switch to NI Bridge, make your choices, then stop before switching back.
+
 ## Manual FX strips
 
-The two top FX strips each control three manual effect slots on one deck.
+The two top FX strips each control three manual effect slots per assigned deck.
 They are **control targets**, not Traktor-style shared FX audio buses.
 
-1. Press a channel's **FX1** button to target it from the left FX strip, or
-   **FX2** for the right strip.
+1. Press a channel's **FX1** button to add its deck to the left FX strip, or
+   **FX2** to add it to the right strip. Press the same button again to
+   remove it. A strip can control several decks together or be unassigned.
 2. Use strip buttons **1-3** for individual effects.
 3. Hold Shift on the strip's physical side and turn parameter knob 1, 2 or 3
    clockwise for next effects or counterclockwise for previous effects in that
@@ -407,6 +524,25 @@ control even with Shift held.
 
 Defaults are A for the left strip and B for the right. Changing A/C or B/D
 deck focus does not automatically change these targets.
+Each deck can be assigned to only one FX strip. Pressing its other FX
+button moves that deck directly to the new strip without moving any other deck.
+
+### Browse your favorite effects
+
+With djay 6, open [Controller Settings](#controller-settings-in-djay-6),
+choose **Deck FX Selection**, turn **MOVE** to **Favorites** and press
+**LOOP**. Both strips remember this choice after a restart.
+
+![The Deck FX Selection menu with Favorites highlighted](images/s4-djay6-settings-deck-fx.png)
+
+Hold the strip-side **Shift** and turn a parameter knob. Each deck and
+slot follows its own selection. Clockwise from a non-favorite selects the
+first favorite. Steps stop at the ends rather than wrapping. The bridge
+addresses the first 64 favorites, one adjacent choice at a time.
+
+Choose **All** to return to the full list. If a slot keeps browsing only
+Favorites, load a non-favorite from djay’s **Audio** tab in that slot.
+Opening the tab alone isn’t enough.
 
 ### Pick up a software value without a jump
 
@@ -417,7 +553,7 @@ the software position.
 - A blinking effect button means its parameter knob needs pickup.
 - A blinking strip ON means dry/wet needs pickup.
 - Move toward and through the value shown in Djay until the blink stops.
-- Dry/wet reaches three software slots; each picks up independently. Its
+- Dry/wet reaches three software slots per assigned deck; each picks up independently. Its
   warning clears when all three have been picked up.
 - An `FX SYNC` screen header identifies the affected deck and controls.
   A `?` there means feedback is missing, not a confirmed mismatch.
@@ -426,13 +562,67 @@ After pickup, ordinary knob movement does not flash a new warning while
 Djay returns the updated values. A mouse edit in Djay or a different FX
 target can require pickup again.
 
+**Djay 6:** Startup sync is separate from pickup. When you add or transfer
+a deck, pickup is the default. To have that deck match the knobs immediately,
+enable **Apply FX knobs when changing target decks** in **Settings → Bridge**
+while stopped. Try this with the sound down: it can change active effects.
+
+With this option on, a joining deck also matches the on/off state of each
+effect slot when the other decks on that strip agree and djay has reported
+the joining deck’s state. A split vote or an empty strip leaves that slot
+alone. On Windows, startup sync and takeover wait for playback and djay 6
+FX feedback; **ready** alone doesn’t establish either.
+
 The strip's main **ON is not a reliable whole-bank bypass**: it duplicates
 slot 1. Use the individual effect buttons or Djay's UI
 when you need to turn the other slots off.
 
 ## Mixer Instant FX
 
-These are separate from the two manual FX strips:
+The five center buttons are separate from the two top FX strips.
+**Check your profile:** djay 6 toggles Instant FX; djay 5 uses a hold.
+
+### Assign and play effects in djay 6
+
+Out of the box, **FILTER** selects Filter, **FX 1** selects Echo FX and
+**FX 2** toggles Instant FX 1. **FX 3** and **FX 4** are unassigned.
+
+1. Hold **Shift** on the side whose screen you want to use. Press **FILTER**
+   or one of the four center FX buttons.
+2. Turn **MOVE** to browse 15 Mixer FX, four Instant FX slots or **Unassigned**.
+   The top row shows the current assignment. The orange highlight is your
+   proposed change.
+3. Press **LOOP** to save or **MOVE** to cancel. Assignments survive a
+   restart. Replacing a Mixer FX with another can immediately change the
+   effect on decks using that button.
+
+![Assign FX: Filter is still assigned and Bandpass is highlighted for confirmation](images/s4-djay6-fx-assignment.png)
+
+**Mixer FX — select an effect, then switch it on.** Tap its button to
+select it on all four decks. For just one deck, hold the button, press
+that channel’s **ON**, then release the button. Press **ON** on its own
+to turn the selected effect on or off for that deck.
+
+**Instant FX — choose targets, then toggle.** All decks start disarmed.
+Hold **Shift** and press the channel **ON** for each deck you want.
+While holding Shift, orange means armed and dim white means disarmed.
+Release Shift, then tap the assigned Instant FX button once to start the
+effect and again to stop it. **Releasing the button doesn’t stop it.**
+Turn the effect off before changing targets.
+
+**Example:** To use Instant FX 1 on decks A and B with the default layout,
+hold Shift, tap A’s and B’s channel ON buttons, release Shift, then tap
+the center **FX 2**. Tap **FX 2** again to end it.
+
+**Reading the lights:** An orange center button is assigned to Instant FX;
+it doesn’t tell you the effect is running. With Shift released, an orange
+channel ON means an Instant FX is active on that deck. Otherwise ON shows
+the selected Mixer FX button’s color, bright for enabled and dim for off.
+FILTER is cyan; FX 1–4 are red, green, yellow and blue. A Mixer FX button
+brightens when all four decks confirm that selection. A dark channel ON can
+mean missing feedback, not a muted channel.
+
+### Hold an effect in djay 5
 
 1. Press each channel **ON** without Filter selection armed to arm that deck.
    Press again to disarm it. Several decks can be armed together.
@@ -460,6 +650,29 @@ These are per-deck effects, not routing into a shared effect bus.
 
 A/C share sampler bank 1; B/D share bank 2. Selecting another deck on the same
 physical side does not give you an independent new sample bank.
+
+### Magic Cue Points and pre-triggering
+
+With **djay 6**, press **HOTCUE** to return from another pad page. Press
+it again on the Hot Cue page to switch between regular Hot Cues and Magic
+Cue Points. The button should light **white** for regular Hot Cues and
+**cyan** for Magic Cue Points. It shows the deck color until the bridge
+knows which bank is active.
+
+**Known issue: djay 6 sends inconsistent Magic Cue feedback.** The button
+color may not match the active bank. For example, it can stay cyan after
+you switch back to regular Hot Cues. Switching away and back may refresh
+the light. **Check the active bank in djay before clearing a cue.**
+
+To try a scheduled start, play a track on the other deck. Hold **REC** on
+the side you want to start and press **PLAY**, or press a cue pad on the
+Hot Cue page to schedule that cue. Djay handles timing. Release isn’t a
+cancel command. Leave **Shift** up: **Shift+pad still clears the cue**.
+
+**REC** alone doesn’t record a set. In djay 5 it calls **Record Sample**,
+which has a known issue. Use djay’s onscreen recorder for your mix.
+
+### Mute and solo stems
 
 The STEMS columns are **Drums, Bass, Harmonic, Vocals**, in that order. The
 lower four pads solo the same columns. Shift makes the upper row **ONLY**
@@ -495,9 +708,6 @@ Windows Direct HID provides the pads and LEDs without a screen.
 In either three-stem layout the screen labels are **DRUM / HARM / VOX**.
 If Djay is set to Drums / Bass / Melodic, **HARM** represents Bass and
 **VOX** represents Melodic. Check Djay if you are unsure which layout is active.
-
-**REC is not the set recorder.** It uses Djay's Record Sample action, which
-has a known bug. Use Djay's onscreen recording controls to record a mix.
 
 ## Jog wheels and feel
 
@@ -698,7 +908,7 @@ with active screens. See the [screen reference](guides/screens.md#info-page-hotc
 | Indication | Read it as |
 | --- | --- |
 | Pulsing deck selector / SELECT | MOVE is choosing jump size, not a connection fault |
-| LOOP OFF | No active loop; not the inactive selected length |
+| LOOP OFF | Loop off; no inactive size received. [Set up OSC](#show-the-next-loop-length-with-osc) for a preview in djay 6 |
 | KEY `--` | Djay reports no musical key |
 | KEY `?` | Missing/unrecognized key feedback |
 | FX SYNC / blinking FX control | A shared knob needs pickup, or its feedback is missing |
@@ -709,12 +919,27 @@ Normal-mode rings advance during playback, follow scratching and freeze when
 paused and untouched. Playback animation resumes from the same position after
 a scratch. Set its speed with **LEDs > Jog rings > Chase revolution**; it
 doesn't show the track's actual position. TT rings follow physical wheel
-rotation. Whole-ring loop flashing takes priority until the loop ends.
+rotation. Loop flashing is available in Direct HID and in macOS NI Bridge,
+but not Windows NI Bridge.
+
+### Track-end warnings and brightness
+
+In djay 6, the ring for the selected deck cycles through **cyan, orange
+and magenta** when djay reports the track is near its end. This overrides
+loop flashing, even if djay shows no onscreen warning. It isn’t a countdown.
+In **Settings → LEDs**, change the three colors or turn off **Flash when a
+track is ending**.
+
+**Active brightness** and **Idle backlight** adjust white and colored lights
+together. Level 0 is the dimmest lit level, not Off.
 
 See the [screen reference](guides/screens.md) and [LED reference](guides/led-feedback.md)
 for more detail.
 
 ## Settings: what needs saving or a new mapping?
+
+For LED brightness options available in your build, see the
+[LED settings guide](guides/led-feedback.md#change-preferences-afterward).
 
 | Change | How to apply it |
 | --- | --- |
@@ -726,6 +951,8 @@ for more detail.
 | TT startup Vinyl, braking/nudge response, floor or motor tuning | Same save/restart actions; no mapping export |
 | macOS Direct HID screens and NI handover | Screen controls save immediately; use their live actions |
 | NI Bridge screens | Start or stop the bridge; no separate screen toggle |
+| Djay 6 Mixer FX assignments and Deck FX Selection | Confirm with LOOP on the S4. No new mapping or restart needed |
+| FX takeover or OSC | Change while stopped, save and start. No new mapping if you already have this version’s djay 6 mapping |
 | A build with changed MIDI bindings/feedback | Install and select its matching mapping under a new filename; follow the platform startup steps above |
 
 Mapping export uses the current Jog editor values. Saving or restarting alone
@@ -741,7 +968,9 @@ Saved settings survive app updates. On macOS preferences are under
 
 | Symptom | First action |
 | --- | --- |
-| No controls or LEDs | Check power/USB, full profile, running status and the selected mapping: **S4 MK3 MIDI Full** on macOS or **S4 MK3 Bridge BLOOP** on Windows. Rule out a second bridge instance |
+| No controls or LEDs | Check power/USB, running status and the [profile and MIDI device](#choose-your-djay-profile). Rule out a second bridge instance |
+| FX button does nothing | In djay 6, check its assignment and hold Shift to check armed decks. FX 3 and FX 4 start unassigned |
+| LOOP still shows OFF | Check [OSC’s active destination](#show-the-next-loop-length-with-osc), then change the inactive length once and back |
 | Changed mapping or restarted/reconnected Djay | On macOS restart the bridge; on Windows, if feedback is missing, reopen Djay while the bridge is ready |
 | Channel level/EQ did not match at startup | Confirm the matching mapping and feedback; on Windows reopen Djay while the bridge is ready, on macOS restart the bridge. Check the excluded controls separately |
 | FX knob seems ignored or blinks | Check its target deck, then cross the software pickup value; missing feedback needs the matching mapping |
@@ -752,7 +981,7 @@ Saved settings survive app updates. On macOS preferences are under
 | macOS: bridge stopped unexpectedly | If the S4 menu says **Restarting bridge**, let it retry or choose **Stop bridge** to cancel. If it doesn’t recover, choose **Start bridge**. In builds with automatic recovery, a yellow S4 icon means there was an error this session; Settings shows the restart count beside Start/Stop. Use **Show last failed run in Finder** to find the log |
 | USB was disconnected or the S4 MK3 was not found | Connect USB and the S4 power adapter, then choose **Start bridge**. On macOS, a **No S4 MK3 found** error skips automatic retries |
 | Windows: Basic Loopback unavailable | Close MIDI apps and follow the Microsoft Preview 14 steps in [Windows setup](#windows-setup); reopen the bridge and check again |
-| Windows: missing lights or feedback after Start | Wait for **Bridge: ready**, then fully quit and reopen Djay. Check that the Windows mapping for **S4 MK3 Bridge BLOOP** is selected |
+| Windows: missing lights or feedback after Start | Wait for **Bridge: ready**, then fully quit and reopen djay. Check that the mapping for **Traktor S4 MK3 Bridge (BLOOP)** is selected |
 | Windows: NI screens unavailable | Select NI Bridge while stopped, leave NIHardwareService running, then check **Screens: active**, the displays and Diagnostics. Direct HID has no screens on Windows. Do not stop the service or replace its display driver to bypass a failure |
 | Windows: Stop is unconfirmed or Start stays disabled | Check Diagnostics. If connection removal failed, **Stop** retries cleanup. Do not remove unrelated MIDI ports or delete the bridge's ownership record |
 | Windows: **NI recovery pending** | Use **Review NI recovery** in the tray and retain the error details. Do not clear the saved state or change the NI service to bypass it |
@@ -771,11 +1000,12 @@ Copy relevant Diagnostics output and check it for private information.
 
 ## Intentional differences and limits
 
-- LOOP and MOVE have independent lengths, rather than Traktor's shared length.
+- LOOP and MOVE have independent lengths unless you select **LOOP SIZE** in djay 6.
 - Shift+SYNC changes global range; it does not lock one deck's tempo fader.
 - REV and Slip are independent.
 - Channel FX1/FX2 choose manual control targets, not shared audio buses.
-- Filter then ON chooses an EQ-mode change; ordinary ON targets Instant FX.
+- In djay 5, Filter then ON changes EQ mode. In djay 6 use **Stems EQ**
+  in Controller Settings; **Shift+ON** targets Instant FX.
 - MUTE is not a held modifier; current builds use it for the
   global Neural Mix echo setting instead of the older STEMS alias.
 - The main FX ON and REC have the limitations described above.

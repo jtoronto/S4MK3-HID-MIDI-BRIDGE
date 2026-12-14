@@ -22,9 +22,18 @@ public sealed partial class BridgeSupervisor
                     {
                         var text = discarded ? "[oversized output line rejected]" :
                             line.ToString().TrimEnd('\r');
-                        if (stdout && text == "S4_SCREEN_DIAG_PREPARED 1")
+                        if (stdout && text is "S4_SCREEN_DIAG_PREPARED 1" or "S4_BLOOP_PREPARED 1")
                         {
-                            lock (gate) { if (Current(child, id)) prepared?.TrySetResult(); }
+                            lock (gate)
+                            {
+                                if (Current(child, id) && ActiveSpec is { } spec)
+                                {
+                                    var expected = spec.Arguments.Contains("--prepare-bloop-input")
+                                        ? "S4_BLOOP_PREPARED 1" : "S4_SCREEN_DIAG_PREPARED 1";
+                                    if (text == expected) prepared?.TrySetResult();
+                                    else prepared?.TrySetException(new IOException("Unexpected startup protocol."));
+                                }
+                            }
                         }
                         Ingest(child, id, text, stdout);
                         line.Clear(); discarded = false;
@@ -42,7 +51,7 @@ public sealed partial class BridgeSupervisor
                 lock (gate)
                 {
                     if (Current(child, id))
-                        prepared?.TrySetException(new IOException("Bridge stdout closed before diagnostic preparation."));
+                        prepared?.TrySetException(new IOException("Bridge stdout closed before endpoint preparation."));
                 }
             }
         }

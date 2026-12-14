@@ -17,32 +17,36 @@ internal sealed partial class SettingsView
     {
         if (!fields.Valid) throw new InvalidDataException(fields.Error);
         if (host.Exporter.IsExporting) throw new InvalidOperationException("Mapping export already in progress.");
-        if (install)
-        {
-            var staged = await host.Exporter.StageInstallAsync(host.Store.Root, host.Store.Editor.Jog);
-            try { await OpenPath(staged); }
-            catch (Exception ex) { throw new IOException($"Mapping retained at {staged}, but Windows could not open it in Djay.", ex); }
-            await NoticeAsync("Mapping ready for import", $"A generated mapping is retained at {staged}.\n\nComplete the import in Djay. With the bridge running, select it for {BloopEndpoint.PortName}. Opening the file does not confirm import; existing mappings were not overwritten.");
-            return;
-        }
-        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-        var mappings = Path.Combine(music, "djay", "MIDI Mappings");
-        var folder = Directory.Exists(mappings)
+        var assignable = host.ExportAssignable;
+        var jog = host.Store.Editor.Jog with { };
+        var mappings = MappingDirectory();
+        using var folder = Directory.Exists(mappings)
             ? await Storage.TryGetFolderFromPathAsync(new Uri(mappings + Path.DirectorySeparatorChar))
             : null;
-        var file = await Storage.SaveFilePickerAsync(new()
+        var name = DjayMapping.FileName(assignable);
+        var suggestion = name;
+        for (var i = 2; mappings != null && File.Exists(Path.Combine(mappings, suggestion)); i++)
+            suggestion = $"{Path.GetFileNameWithoutExtension(name)} ({i}).djayMidiMapping";
+        using var file = await Storage.SaveFilePickerAsync(new()
         {
-            Title = "Export Djay mapping",
-            SuggestedFileName = "S4 MK3 Bridge Windows.djayMidiMapping",
+            Title = install ? "Install Djay mapping" : "Export Djay mapping",
+            SuggestedFileName = suggestion,
             SuggestedStartLocation = folder,
             DefaultExtension = "djayMidiMapping",
             FileTypeChoices = [MappingType],
-            ShowOverwritePrompt = true
+            ShowOverwritePrompt = false
         });
         if (file is null) return;
+        if (assignable != host.ExportAssignable)
+            throw new InvalidOperationException("The djay profile changed. Export again for the current profile.");
         var destination = file.TryGetLocalPath() ?? throw new IOException("Select a local mapping destination.");
-        await host.Exporter.ExportAsync(destination, host.Store.Editor.Jog);
-        await NoticeAsync("Mapping saved", $"With the bridge running, select the new Windows mapping for {BloopEndpoint.PortName} in Djay. Existing user mappings were preserved.");
+        if (!Path.GetExtension(destination).Equals(".djayMidiMapping", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Save the file with the .djayMidiMapping extension.");
+        await host.Exporter.ExportAsync(destination, jog, assignable);
+        RefreshMappingStatus(force: true);
+        if (!install) return;
+        try { await OpenPath(destination); }
+        catch (Exception ex) { throw new IOException($"Mapping saved. Open {destination} in djay to import it.", ex); }
     }
     private async Task ImportLedAsync()
     {

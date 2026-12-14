@@ -8,6 +8,73 @@ fn feed(feedback: &mut FeedbackState, bytes: &[u8]) {
     });
 }
 
+#[test]
+fn ni_menus_require_acknowledgement_and_discard_edits_on_loss() -> anyhow::Result<()> {
+    use crate::{full::djay6::Mixer, midi_transport::Backend};
+    use Control::{Button, Encoder};
+    let pending = Output {
+        ni_decks: true,
+        managed: true,
+        ..Output::new(true)
+    };
+    let feedback = FeedbackState::default();
+    for backend in [Backend::Bloop, Backend::CoreMidi] {
+        let mut translator = Translator {
+            djay6_mixer: Some(Mixer::new(true).with_menus(pending.allows_menus(backend))),
+            ..Translator::default()
+        };
+        let mut output = Vec::new();
+        let fx = |down| [Button("left_shift", down), Button("mixer_fx_1", down)];
+        let chord = |down| {
+            [
+                Button("left_deck_switch_a", down),
+                Button("left_deck_switch_c", down),
+            ]
+        };
+        let confirm = [
+            Encoder("left_move_encoder", 1),
+            Button("left_loop_encoder_press", true),
+        ];
+        translator.translate(&chord(true), None, &mut output)?;
+        assert_eq!(translator.decks[0], Deck::C);
+        translator.translate(&chord(false), None, &mut output)?;
+        translator.translate(&fx(true), None, &mut output)?;
+        assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+        translator.set_menu_availability(true);
+        translator.translate(&fx(false), None, &mut output)?;
+        assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+
+        for (open, release) in [(fx(true), fx(false)), (chord(true), chord(false))] {
+            translator.translate(&open, None, &mut output)?;
+            translator.translate(&release, None, &mut output)?;
+            assert!(matches!(
+                pages(&translator, &feedback)[0],
+                Page::FxAssignment { .. } | Page::Settings(_)
+            ));
+            translator.translate(&[Encoder("left_move_encoder", 1)], None, &mut output)?;
+            translator.set_menu_availability(false);
+            assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+            output.clear();
+            translator.translate(&confirm, None, &mut output)?;
+            assert_eq!(output, [[0xb2, 2, 65], [0x92, 6, 127]]);
+            translator.translate(
+                &[Button("left_loop_encoder_press", false)],
+                None,
+                &mut output,
+            )?;
+            translator.set_menu_availability(true);
+            assert!(matches!(pages(&translator, &feedback)[0], Page::Info(_)));
+        }
+        // The old assignment survives the interrupted edit.
+        output.clear();
+        for down in [true, false] {
+            translator.translate(&[Button("mixer_fx_1", down)], None, &mut output)?;
+        }
+        assert_eq!(output, [[0x94, 75, 127], [0x84, 75, 0]]);
+    }
+    Ok(())
+}
+
 fn deck_c_fx_three_routes(
     translator: &Translator,
     feedback: &FeedbackState,
@@ -133,13 +200,13 @@ fn fx_warnings_follow_target_decks_on_info_and_stems_without_cached_value_replay
         Control::Slider("fx2_dry_wet", 1.0),
     ])?;
     let mut feedback = FeedbackState::default();
-    feed(&mut feedback, &[0xb2, 32, 127, 35, 0, 36, 0, 37, 0]);
-    // When both strips target hidden C, then no stale values are replayed.
+    feed(&mut feedback, &[0xb2, 32, 127, 0xb3, 35, 0, 36, 0, 37, 0]);
+    // When both strips target hidden decks, then no stale values are replayed.
     let mut output = Vec::new();
     translator.translate(
         &[
             Control::Button("mixer_ch3_fx1", true),
-            Control::Button("mixer_ch3_fx2", true),
+            Control::Button("mixer_ch4_fx2", true),
         ],
         None,
         &mut output,
@@ -149,18 +216,27 @@ fn fx_warnings_follow_target_decks_on_info_and_stems_without_cached_value_replay
         anyhow::bail!("expected info");
     };
     assert_eq!(info.fx.mismatch, [0; 2]);
-    translator.decks[0] = Deck::C;
+    translator.decks = [Deck::C, Deck::D];
     for mode in [PadMode::Hotcue, PadMode::Stems] {
-        translator.pads[0] = mode;
-        let warning = match pages(&translator, &feedback)[0] {
-            Page::Info(info) => info.fx,
-            Page::Stems { fx, .. } => fx,
-            Page::Empty | Page::StemFx { .. } => anyhow::bail!("expected deck page"),
-        };
-        // Then the visible deck owns both strips' parameter and dry/wet warnings.
-        assert_eq!(warning.deck, 2);
-        assert_eq!(warning.mismatch, [1, 8]);
-        assert_eq!(warning.unknown, [0; 2]);
+        translator.pads = [mode; 2];
+        for (page, (deck, mismatch)) in pages(&translator, &feedback)
+            .into_iter()
+            .zip([(2, [1, 0]), (3, [0, 8])])
+        {
+            let warning = match page {
+                Page::Info(info) => info.fx,
+                Page::Stems { fx, .. } => fx,
+                Page::Empty
+                | Page::StemFx { .. }
+                | Page::FxAssignment { .. }
+                | Page::Settings(_) => {
+                    anyhow::bail!("expected deck page")
+                }
+            };
+            assert_eq!(warning.deck, deck);
+            assert_eq!(warning.mismatch, mismatch);
+            assert_eq!(warning.unknown, [0; 2]);
+        }
     }
     Ok(())
 }
@@ -255,7 +331,13 @@ fn pads(
 ) -> anyhow::Result<[PadState; 8]> {
     match pages(translator, feedback)[side] {
         Page::Stems { pads, .. } => Ok(pads),
-        Page::Empty | Page::Info(_) | Page::StemFx { .. } => anyhow::bail!("expected STEMS"),
+        Page::Empty
+        | Page::Info(_)
+        | Page::StemFx { .. }
+        | Page::FxAssignment { .. }
+        | Page::Settings(_) => {
+            anyhow::bail!("expected STEMS")
+        }
     }
 }
 
@@ -480,7 +562,7 @@ fn backspin_projects_original_owner_across_deck_and_page_switches_and_coexists_w
         // Given a physical wheel on its initial deck with an FX mismatch on the switched deck.
         let mut translator = Translator::default();
         translator.decks[side] = initial_deck;
-        translator.fx = [switched_deck; 2];
+        translator.fx = [switched_deck.bit(), 0];
         translator.observe_analog(&[Control::Slider("fx1_knob_1", 0.0)])?;
         let mut feedback = FeedbackState::default();
         feed(
@@ -533,7 +615,12 @@ fn backspin_projects_original_owner_across_deck_and_page_switches_and_coexists_w
                     assert_eq!(fx.deck, switched_deck.channel());
                     assert_eq!(fx.mismatch, [1, 0]);
                 }
-                Page::Empty | Page::StemFx { .. } => anyhow::bail!("expected active page"),
+                Page::Empty
+                | Page::StemFx { .. }
+                | Page::FxAssignment { .. }
+                | Page::Settings(_) => {
+                    anyhow::bail!("expected active page")
+                }
             }
             let Page::Info(other) = visible[side ^ 1] else {
                 anyhow::bail!("expected info on other side");
@@ -550,7 +637,12 @@ fn backspin_projects_original_owner_across_deck_and_page_switches_and_coexists_w
             match pages(&translator, &feedback)[side] {
                 Page::Info(info) => assert_eq!(info.backspin, None),
                 Page::Stems { backspin, .. } => assert_eq!(backspin, None),
-                Page::Empty | Page::StemFx { .. } => anyhow::bail!("expected active page"),
+                Page::Empty
+                | Page::StemFx { .. }
+                | Page::FxAssignment { .. }
+                | Page::Settings(_) => {
+                    anyhow::bail!("expected active page")
+                }
             }
         }
     }

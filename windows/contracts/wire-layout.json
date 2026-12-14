@@ -2,7 +2,7 @@
   "version": 1,
   "status": "source-audited; Djay-provider-provisional-until-task-8",
   "channel_base": 1,
-  "endpoint": "S4 MK3 Bridge BLOOP",
+  "endpoint": "Traktor S4 MK3 Bridge (BLOOP)",
   "mapping_filename": "S4 MK3 Bridge Windows.djayMidiMapping",
   "address_identity": ["endpoint", "direction", "channel", "family", "number"],
   "note_statuses": [128, 144],
