@@ -111,7 +111,7 @@ internal sealed partial class SettingsView
             fields.Number("OSC port on 127.0.0.1", () => run.OscPort, v => run.OscPort = (int)v!, 1, 65535, true),
             UiTheme.Text("In djay → Settings → Advanced → OSC, check “Sending to”. If it shows a different port, click Restart there. Change the loop length once to update the display.", true),
             loopRefresh,
-            UiTheme.Text("For practice only. Refresh can change the loop length if feedback is interrupted. Check before playing.", true));
+            UiTheme.Text("Quickly increases and restores loop size once on startup to get refresh from DJay over OSC. Refresh can change the loop length if feedback is interrupted. Check before playing.", true));
         bloopState = UiTheme.Text("");
         bloopDetail = UiTheme.Text("", true);
         bloopCheck = Action("Check again", host.RefreshBloopAsync);
