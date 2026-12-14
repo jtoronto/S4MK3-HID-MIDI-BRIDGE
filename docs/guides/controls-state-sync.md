@@ -9,7 +9,7 @@ For the complete daily workflow, start with the [user guide](../user-guide.md).
 1. Stop any separate bridge process.
 2. Use **Install Djay mapping...** in the updated app. Save under a new name;
    keep existing custom mappings.
-3. Select that new configuration for **S4 MK3 MIDI Full** in Djay.
+3. Select that configuration for the [MIDI device matching your profile](../user-guide.md#choose-your-djay-profile).
 4. Start the app's full-controller bridge. If it was already running when you
    changed mappings, use **Stop bridge**, then **Start bridge**.
 5. Enable S4 screens if you want the additional FX warning text.
@@ -28,6 +28,11 @@ After mapping reconnection or reselection, restart the bridge to initialize a
 new session; automatic mapping-reconnect detection is not available.
 
 ## Shared FX controls
+
+In djay 6, startup sync also applies the physical FX knob positions to
+assigned decks after feedback arrives. Keep outputs low. Later target
+changes use pickup unless you enable [immediate takeover](../user-guide.md#pick-up-a-software-value-without-a-jump).
+For a shorter list, [browse Favorites](../user-guide.md#browse-your-favorite-effects).
 
 Current-source builds add relative effect selection: hold the strip-side Shift
 and turn parameter knobs 1-3 clockwise/next or counterclockwise/previous.

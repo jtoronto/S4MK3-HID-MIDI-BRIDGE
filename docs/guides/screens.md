@@ -28,7 +28,7 @@ Both modes show four large readouts for the selected logical deck:
 | Readout | Meaning |
 | --- | --- |
 | JUMP | Djay's selected beat-jump size. Press MOVE to enter/leave size selection. SELECT and an amber/dark background identify selection mode; the number stays visible. |
-| LOOP | Active loop length, with green fill. OFF means no active loop; the inactive selected length is not shown. |
+| LOOP | Green: active length. Dark with a number: inactive length received by [djay 6 OSC](../user-guide.md#show-the-next-loop-length-with-osc). OFF: loop off, no inactive length received. |
 | KEY | Current pitch-adjusted numerical key, such as 11A. A reported no-key value shows --. Missing or unrecognized feedback shows ?. |
 | RANGE | Djay's shared tempo-fader range. Shift+Sync cycles this globally, not just for the selected deck. |
 
@@ -146,7 +146,8 @@ addresses, see the [Djay action reference](../reference/djay-action-reference.md
 | 1-4, decks A-D | CC113 | Software tempo-fader position for pickup |
 | 7 | CC8 | Global tempo range |
 
-Deck-channel Note6 reports active looping. Missing/conflicting sizes remain
+Deck-channel Note6 reports active looping. In djay 6, the optional OSC
+length is for display only and never turns on a loop. Missing/conflicting active sizes remain
 unknown; a cached size never overrides an inactive loop flag. Song loading
 feedback does not reset the independent deck key.
 

@@ -28,3 +28,11 @@ Current images:
 
 Keep original QA captures only while needed for the investigation. Retain
 selected, reader-facing images here if a document depends on them.
+
+## 0.6.0-beta.1
+
+The `s4-djay6-*.png` examples are lossless conversions of the normal Mac
+release engine’s `--djay6-assignable --generate-screen-previews` output.
+They illustrate the actual layout with sample values, not live deck state.
+`windows-mapping-save.png` and `djay-windows-osc-{before,after}.png` are
+Windows UI captures from the [December shakedown](../windows/validation/djay6-shakedown-2026-12-13.md).

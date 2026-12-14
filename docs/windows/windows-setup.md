@@ -80,7 +80,7 @@ Start-Process -FilePath $installer -Verb RunAs -Wait -ErrorAction Stop
 ```
 
 Normal app operation does not require LoopBe1 or loopMIDI, or a separately
-running endpoint-creation utility. Start creates **S4 MK3 Bridge BLOOP**.
+running endpoint-creation utility. Start creates **Traktor S4 MK3 Bridge (BLOOP)**.
 Stop and running Quit remove that app-owned connection after the actual
 worker exits and its final output has been collected. Each new Start creates
 a fresh connection with the same bridge-specific name.
@@ -117,15 +117,17 @@ requirements before sharing a package.
 ## Mapping setup
 
 1. Install the prerequisites and open the bridge's Settings. In **Bridge**, choose
-   **full** for Direct HID. NI Bridge always uses full controls. In current
-   source builds, choose **Djay profile** while stopped: **djay 6** (default)
-   or **djay 5**. The bridge remembers your saved choice in either mode.
+   **full** for Direct HID. NI Bridge always uses full controls. In
+   **0.6.0-beta.1**, choose **Djay profile** while stopped: **Traktor Kontrol
+   S4 MK3 Bridge 0.6.0-beta.1** for djay 6 (default) or **Djay 5 — Full
+   controller + LED feedback**. The bridge remembers your saved choice in either mode.
 2. Under **Djay mapping**, check for a missing or incompatible mapping.
    Choose **Install Djay mapping...**, save under a new name and complete
    the import in Djay. The check compares files in **Music → djay → MIDI
    Mappings** with the chosen profile. It cannot tell which file is active.
 3. Start the bridge and wait for **Bridge: ready**. With the endpoint available,
-   select the new Windows mapping for **S4 MK3 Bridge BLOOP** in Djay.
+   select the new mapping for **Traktor S4 MK3 Bridge (BLOOP)** in djay.
+   A mapping for the previous **S4 MK3 Bridge BLOOP** device won’t match.
    For djay 6, select **Traktor Kontrol S4 MK3 Bridge** followed by the
    build's full release version. Renaming a file does not change this name.
    Select only the matching mapping and restart after switching profiles.
@@ -187,7 +189,7 @@ the earlier diagnostic packages and their limited hardware coverage.
 2. In **Bridge**, select **Direct HID** or **NI Bridge**. Use **full**
    for normal Direct HID operation; NI Bridge always uses the full profile.
 3. Start the bridge and wait for **Bridge: ready**. In Djay, select the
-   Windows mapping for **S4 MK3 Bridge BLOOP**. Djay can already be open,
+   Windows mapping for **Traktor S4 MK3 Bridge (BLOOP)**. Djay can already be open,
    but may send its refresh before the bridge starts listening. Ready
    confirms the controller and MIDI handles, not feedback. Check playback and
    headphone cue lights against Djay; other values remain unknown until Djay

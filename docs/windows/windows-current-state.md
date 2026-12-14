@@ -11,7 +11,7 @@ for provenance; those paths are not required to build or use the app.
 
 - The shared Rust bridge handles HID, control translation, MIDI, feedback,
   LEDs and jog behavior. The Windows app now creates its own Basic Loopback
-  (BLOOP) endpoint, **S4 MK3 Bridge BLOOP**, through Windows MIDI Services.
+  (BLOOP) endpoint, **Traktor S4 MK3 Bridge (BLOOP)**, through Windows MIDI Services.
   The worker still uses WinMM. LoopBe remains an explicit CLI backend, while
   the normal app and generated Windows mapping use BLOOP. Feedback has separate
   address domains so outgoing control echoes are not treated as Djay state.

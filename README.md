@@ -1,8 +1,19 @@
 # S4 MK3 Bridge for Djay Pro
 
-### Use your **Traktor Kontrol S4 MK3** with **Djay Pro** on **Mac or Windows**. Screens and motorized jog wheels are fully supported. Includes a custom mapping that aims to be as close as possible to the Traktor workflow, while adding intuitve controls for features unique to Djay.
+Use your **Traktor Kontrol S4 MK3** with **djay Pro** on **Mac or Windows**. Keep the Traktor-style deck controls and motorized jogs, and use the S4 screens to set up effects and see what the pads do.
 
-**[Downloads and release notes](../../releases)** · **[User guide](docs/user-guide.md)** · **[Windows setup](docs/user-guide.md#windows-setup)**
+**[Published downloads](../../releases)** · **[0.6.0-beta.1 release notes](docs/releases/notes/release-0.6.0-beta.1.md)** · **[User guide](docs/user-guide.md)** · **[Windows setup](docs/user-guide.md#windows-setup)**
+
+## Using djay 6
+
+**0.6.0-beta.1** adds djay 6 profiles on both platforms and keeps the djay 5 mapping. Check the version on the download page: **0.4.0-beta.1 doesn’t include the new profiles**.
+
+| Assign a mixer button | Choose deck or global settings |
+| --- | --- |
+| ![Assign FX with Bandpass highlighted](docs/images/s4-djay6-fx-assignment.png) | ![Controller Settings for deck C](docs/images/s4-djay6-settings.png) |
+| Hold **Shift** and press **FILTER** or a center FX button. Turn **MOVE** to browse, press **LOOP** to save. | Press **A+C** or **B+D** together for Stems EQ, filter resonance and Deck FX Favorites. |
+
+These menus need active screens. On Windows use **NI Bridge**. You can also switch Hot Cue banks, schedule playback with **REC**, and see the next loop length with [optional OSC](docs/user-guide.md#show-the-next-loop-length-with-osc).
 
 ## What you need
 
@@ -17,7 +28,7 @@
 
 **Mac:**
 
-1. Go to [Releases](../../releases), open the release you want, and download the **arm64 DMG**. Its release notes tell you which features are included.
+1. Go to [Releases](../../releases), open the release you want, and download the **macOS-Apple-Silicon DMG**. Its release notes tell you which features are included.
 2. Open the disk image, drag **S4 MK3 Bridge** to **Applications**, then eject the disk image. If you downloaded the ZIP instead, unzip it and move the app to Applications.
 3. Launch the app. It lives in the Mac menu bar; closing Settings does not stop it.
 
@@ -25,9 +36,9 @@ If macOS says it can't verify the developer, first make sure you downloaded the 
 
 ## Play your first track
 
-1. Connect the S4 and its power adapter. Open the bridge's **Settings**. For **Direct HID**, choose the full-controller profile and leave the time limit off. **NI Bridge** already uses the full controller.
+1. Connect the S4 and its power adapter. In **Settings → Bridge**, [choose your djay profile](docs/user-guide.md#choose-your-djay-profile) while stopped. Both apps default to djay 6 and keep your saved choice. Leave the time limit off.
 2. Click **Start bridge**. **On Windows, wait for Bridge: ready before opening Djay.** Choose **Install Djay mapping…** in the bridge, save under a new name, and accept Djay's import. Use the mapping from the app on that computer, not a mapping copied from the other platform.
-3. In Djay's MIDI settings, select **S4 MK3 MIDI Full** (Mac) or **S4 MK3 Bridge BLOOP** (Windows) and choose the imported mapping. In audio settings, select the S4 for **Main** and **Pre-cue**. Keep your outputs low while setting up.
+3. On Mac, select **Traktor Kontrol S4 MK3 Bridge (djay 6)** or **S4 MK3 MIDI Full** for djay 5. On Windows select **Traktor S4 MK3 Bridge (BLOOP)**. Choose the imported configuration in djay. Set the S4 for **Main** and **Pre-cue**. Keep outputs low: djay 6 can apply physical FX knob positions on startup.
 4. Choose **A** or **B** on the S4. Turn **BROWSER** to find a track, hold **Preview** to listen, then release it and press **BROWSER** to load. Press the small channel **CUE** button to check it in headphones.
 
 **Updating?** Install and select the mapping that comes with the new app. Restarting alone doesn't update the controls in Djay. Save the new mapping under a different name to keep any edits to your old one.
@@ -52,10 +63,10 @@ Both modes keep the **Vinyl at startup**, **Backspin**, and **Scratch and pitch 
 | Match the tempo fader             | If its center light turns red, the physical fader and Djay disagree. Move the fader and follow the on-screen **PICKUP** arrow toward the target. The percentage means _fader travel remaining_, not a change in BPM.             |
 | Send an effect to the vocals      | Press **STEMS** to show mute/solo, then press it again for **STEM FX** (purple). Pads **5–7** select one of the three effects; pads **1–4** choose the parts of the track it affects. Pad **8** sends it back to the whole deck. |
 | Add an echo when muting stems     | Either **MUTE** button toggles Djay's **Mute/Solo Echo Out** for all decks. It doesn't change the pad page.                                                                                                                      |
-| Apply one effect to several decks | Press each channel's **ON** to select the decks, then hold a mixer FX button. Release it to end the effect. This is separate from the two FX strips above the decks.                                                             |
+| Apply one effect to several decks | **djay 6:** arm channels with **Shift+ON**, then tap center **FX 2** to toggle Instant FX 1 in the default layout. Tap again to stop. **djay 5:** arm with **ON** and hold the mixer FX button. |
 | Mix an external source            | Set up the S4 inputs under **Djay → Settings → DVS** first. **EXT** then switches that deck between the external input and its track. [See the illustrated setup](docs/user-guide.md#required-djay-dvs-setup).                   |
 
-See [what's new in 0.4.0-beta.1](docs/releases/notes/release-0.4.0-beta.1.md) for Windows support, NI Bridge on Mac, Stem FX routing, the MUTE echo switch and the tempo pickup guide. Those features are not included in the older [0.3.0-beta.1 Mac download](docs/releases/notes/release-0.3.0-beta.1.md).
+For more examples, see [Assign and play effects](docs/user-guide.md#assign-and-play-effects-in-djay-6) and [Magic Cue Points and pre-triggering](docs/user-guide.md#magic-cue-points-and-pre-triggering).
 
 ## On the S4 screens
 
@@ -91,11 +102,13 @@ For button-by-button instructions, screen examples, and help returning to Trakto
 | **Windows:** the bridge says **ready**, but the LEDs don't match Djay or TT won't spin during playback. | Leave TT off. Keep the bridge running, fully quit Djay, then reopen it. Check Play and headphone cue lights against Djay before turning TT on. Changing mappings is not a reliable fix. |
 | **Mac:** controls don't reflect the deck after reconnecting Djay or changing its mapping.               | Stop and start the bridge after selecting the matching mapping.                                                                                                                         |
 | The leftmost button on an FX strip switches only effect 1.                                              | Use the three individual buttons or Djay's controls. There's no whole-strip bypass that preserves each effect's on/off state.                                                           |
-| REC doesn't record a set, or Record Sample doesn't respond.                                             | REC is mapped to Djay's **Record Sample**, which has a known issue. Use Djay's onscreen recorder for your mix.                                                                          |
+| REC doesn't record a set. | In djay 6, hold **REC** with **PLAY** or a cue pad to schedule playback. In djay 5, **Record Sample** has a known issue. Use djay’s onscreen recorder for your mix. |
+| HOTCUE stays cyan after leaving Magic Cue Points. | Djay 6 can omit the off update. Check the bank in djay before clearing a cue. |
+| LOOP shows OFF even with OSC enabled. | Check **Sending to** in djay, click **Restart** there if needed, then change the inactive loop length and back. |
 | Beat jumps don't follow a very fast burst of MOVE turns, or deck selection is hard to see in low light. | Space rapid jumps apart and check the selected deck in Djay before loading.                                                                                                             |
 | The bridge stops and Diagnostics reports that the platter sensor time went backwards.                   | This is a protective stop, not an ordinary pause in wheel movement. Save the error message for a report.                                                                                |
 
-Some differences from Traktor are intentional: **LOOP** and **MOVE** keep separate lengths; **Shift+SYNC** changes the tempo range for all decks; holding **REV** doesn't turn on Slip. Haptic cue points aren't supported. See the [issue list](docs/issues.md) for details.
+Some differences from Traktor are intentional: **LOOP** and **MOVE** keep separate lengths unless you choose **LOOP SIZE** in djay 6; **Shift+SYNC** changes the tempo range for all decks; holding **REV** doesn't turn on Slip. Haptic cue points aren't supported. See the [issue list](docs/issues.md) for details.
 
 ### Validation limits
 

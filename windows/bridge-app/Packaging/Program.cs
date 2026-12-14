@@ -145,11 +145,13 @@ foreach (var file in new[] { "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT" })
     File.Copy(Path.Combine(runtime, file), Path.Combine(app, "notices", "dotnet-10.0.14", file), false);
 var description = hostOnly
     ? "HOST-ONLY ENGINE-INTEGRATION HANDOFF. No Rust executable is bundled. Start, Check and mapping export remain unavailable. This is not a complete Windows bridge product."
+    : inventory is not null && !screenEnabled
+    ? $"{DjayMapping.Configuration} — Windows x64 beta. Extract the entire ZIP before opening S4Bridge.exe."
     : "INTEGRATION PACKAGE, NOT PHYSICALLY ACCEPTED. Actual Rust binary included. Verify engine identity, Windows GUI, MIDI, HID, motors, screens and audio before product acceptance.";
 File.WriteAllText(Path.Combine(app, "PACKAGE-STATUS.txt"), description +
     "\nSelf-contained .NET 10.0.14 win-x64. Run S4Bridge.exe. No Rust/Cargo/.NET tools required." +
     "\nNI Bridge provides screens via NIHardwareService. Normal Direct HID has no screens." +
-    (hostOnly ? "" : $"\nSelect the matching mapping for {BloopEndpoint.PortName}: {DjayMapping.Configuration} (djay 6, default) or djay 5.") +
+    (hostOnly ? "" : $"\nChoose {DjayMapping.Configuration} (djay 6, default) or {DjayMapping.Djay5Profile}. Import a new mapping for {BloopEndpoint.PortName}.") +
     "\nSave under a new filename to keep existing mappings. Host preferences: LOCALAPPDATA\\S4 MK3 Bridge." +
     (inventory is null
         ? "\nEngine and host dependency inventory is not included; review distribution requirements before sharing."

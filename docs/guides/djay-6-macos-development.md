@@ -1,5 +1,8 @@
 # Djay 6 macOS development build
 
+> This page is for the earlier, separate **Djay 6 Dev** app.
+> For **0.6.0-beta.1** use the [regular Mac and Windows setup](../user-guide.md#choose-your-djay-profile).
+
 This Apple Silicon build is for evaluating the verified Djay 6 workflows,
 not a release. It uses its own app and preferences. Quit any other bridge
 before opening it. The existing Djay 5 profile remains the default.

@@ -221,7 +221,9 @@ See [Windows EXT setup](windows/windows-setup.md#ext-inputs-and-dvs).
   reported that Algoriddim confirmed this is a bug on their end. Keep this
   open pending an upstream fix and a successful retest; do not treat it as
   an unresolved bridge mapping assignment or claim that it is fixed.
-  REC remains assigned to Record Sample, not the set recorder.
+  REC remains assigned to Record Sample in djay 5. In djay 6 it is a
+  [pre-trigger modifier](user-guide.md#magic-cue-points-and-pre-triggering).
+  Neither profile uses REC for the set recorder.
 
 ## Completed hardware checks
 

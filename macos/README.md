@@ -1,8 +1,8 @@
 # Standalone macOS app
 
 The app bundle packages the native status-bar app, the release bridge, its
-default LED, jog mapping, and hardware tension configurations, and a Djay MIDI
-mapping. It targets Apple Silicon (arm64) and macOS 12.0 or later.
+default LED, jog mapping, and hardware tension configurations, and separate
+MIDI mappings for djay 5 and 6. It targets Apple Silicon (arm64) and macOS 12.0 or later.
 Builds also retain the embedded screen font's OFL notice as
 `Contents/Resources/S4ScreenSans-LICENSE.txt`.
 Build it on an Apple Silicon Mac with Xcode
@@ -15,15 +15,16 @@ bash macos/build-app.sh
 
 The results are `dist/S4 MK3 Bridge.app`, the transfer archive
 `dist/S4 MK3 Bridge-arm64.zip`, and the versioned release disk image
-`dist/S4 MK3 Bridge-0.4.0-beta.1-arm64.dmg`. The script compiles
+`dist/S4 MK3 Bridge-0.6.0-beta.1-arm64.dmg`. The script compiles
 `macos/S4BridgeApp.swift` against the installed Apple macOS SDK, builds
 `s4mk3-hid-midi-bridge` with `cargo build --locked --release`, copies
 `examples/led-config.json`, `examples/jog-config.json`, and
 `examples/tension-config.json` into the app resources as `default-led-config.json`,
 `default-jog-config.json`, and `default-tension-config.json`, and creates
 `S4 MK3 Bridge.djayMidiMapping` by running that same release bridge with
-`--generate-mapping`. Cargo identifies this release as `0.4.0-beta.1`;
-the bundle uses numeric version `0.4.0`, build `9`, and records the complete
+`--generate-mapping`. It adds `--djay6-assignable` to generate the second
+mapping. Cargo identifies this release as `0.6.0-beta.1`;
+the bundle uses numeric version `0.6.0`, build `10`, and records the complete
 release in `S4BridgeReleaseVersion`. The script checks alignment with Cargo.
 It generates `AppIcon.icns` from `macos/Assets/AppIcon.png` and includes an
 Applications shortcut in the compressed read-only DMG.
@@ -54,9 +55,13 @@ Its first launch opens Settings; closing that window leaves the menu-bar app
 running.
 
 1. Connect the S4 and its power adapter. Use **Check controller** if needed.
-2. Choose the full-controller profile and click **Start bridge**.
-3. Use **Install Djay mapping…**, save the file, and accept Djay's import.
-4. Enable **S4 MK3 MIDI Full** in Djay and select **S4 MK3 Bridge** as its mapping.
+2. In **Settings → Bridge**, choose the [profile for your djay version](../docs/user-guide.md#choose-your-djay-profile)
+   and click **Start bridge**. New installations default to djay 6.
+   Existing installations keep the saved profile.
+3. Use **Install Djay mapping…**, save under a new filename, and accept djay’s import.
+4. For djay 6, select **Traktor Kontrol S4 MK3 Bridge 0.6.0-beta.1** under
+   **Traktor Kontrol S4 MK3 Bridge (djay 6)**. For djay 5, select
+   **S4 MK3 Bridge** under **S4 MK3 MIDI Full**.
    Djay may append a number to the imported configuration name on repeated imports.
    If only a blank S4 MK3 configuration appears, restart Djay with the bridge
    already running. Do not run a separate CLI bridge at the same time.
@@ -64,7 +69,7 @@ running.
 
 ### S4 screens
 
-**Choosing a mode in source builds:** Stop the bridge before changing modes.
+**Choosing a mode:** Stop the bridge before changing modes.
 Choose **Direct HID** to keep the bridge's motor tuning and optional S4 screens.
 Choose **NI Bridge** to let the Native Instruments hardware service run both
 platters and both screens. In that mode, leave the NI service running; the
@@ -198,6 +203,12 @@ feedback remains `?`. This key fix changes no MIDI addresses. See the
 
 ### Mixer ON and Neural Mix EQ
 
+**Djay 6:** Use **A+C** or **B+D** with screens active and choose **Stems EQ**.
+**ON** switches Mixer FX; **Shift+ON** arms Instant FX targets.
+See [assigning and playing effects](../docs/user-guide.md#assign-and-play-effects-in-djay-6).
+
+**Djay 5:**
+
 With the updated full-profile bridge and its newly exported mapping, channel ON
 buttons use dim/bright white for normal EQ or cyan for Neural Mix EQ. Bright
 means that deck is the Instant FX target. An active Instant FX takes priority
@@ -266,7 +277,7 @@ reports on, dim when it reports off, and dark until feedback arrives. STEMS
 still selects the Neural Mix pad layer.
 
 Use **Install Djay mapping…**, save under a new name to preserve your
-existing mapping, and select it for **S4 MK3 MIDI Full** in Djay.
+existing mapping, and select it for the [matching device](../docs/user-guide.md#choose-your-djay-profile) in djay.
 If your selected mapping already supports Mute FX, a bridge-only color
 update does not require reinstalling it.
 For a live check, toggle the setting in Djay and check both LEDs, then

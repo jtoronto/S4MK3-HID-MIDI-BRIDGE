@@ -94,6 +94,14 @@ their hashes. The previous bundle/archive are preserved at
 
 ## Mixer ON / Neural Mix EQ overlay
 
+**Djay 6:** Hold Shift to see armed Instant FX decks in orange. With Shift
+up, orange means an active Instant FX. Otherwise the ON light follows the
+selected Mixer FX slot and enabled state. Use **A+C** or **B+D** on the
+active screens for Stems EQ. See [button assignments and colors](../user-guide.md#assign-and-play-effects-in-djay-6)
+and [track-end warnings](../user-guide.md#track-end-warnings-and-brightness).
+
+**Djay 5:**
+
 The full profile now uses the central Filter button as a one-shot EQ-mode
 selector, not resetFilter. Pressing it flashes cyan every 600 ms; pressing again
 cancels. The next channel ON press toggles only that deck's native Neural Mix EQ

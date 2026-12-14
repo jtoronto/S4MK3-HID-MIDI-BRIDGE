@@ -94,6 +94,8 @@ mkdir -p "$OUTPUT"
 "$DOTNET" publish "$APP/S4Bridge.csproj" --no-restore -c Release -r win-x64 \
     --self-contained true -p:PublishTrimmed=false -p:PublishSingleFile=false \
     "${COMMON_PROPS[@]}" "${SDK_PROPS[@]}" --tl:off -o "$OUTPUT"
+# Keep the MIDI SDK's unlisted debug symbols out of the payload before hashing.
+rm -f -- "$OUTPUT/Windows.Devices.Midi2.pdb"
 if [[ "$MODE" == "engine-integration" ]]; then
     cp "$ENGINE" "$OUTPUT/Resources/s4mk3-hid-midi-bridge.exe"
     cp "$MAPPING" "$OUTPUT/Resources/S4 MK3 Bridge Windows.djayMidiMapping"

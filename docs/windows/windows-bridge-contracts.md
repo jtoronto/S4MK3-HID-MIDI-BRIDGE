@@ -29,7 +29,7 @@ s4mk3-hid-midi-bridge --midi-backend bloop --djay6-assignable \
 ```
 
 Pass the same `--jog-config PATH` as the runtime when applicable. The device
-remains **S4 MK3 Bridge BLOOP** for both profiles. The djay 6 configuration
+is **Traktor S4 MK3 Bridge (BLOOP)** for both profiles. The djay 6 configuration
 is **Traktor Kontrol S4 MK3 Bridge &lt;release version&gt;**, from Cargo's full
 version. Choose a fresh filename and keep user mappings. Export does not
 open a port, load assignments or require a controller.
@@ -88,7 +88,7 @@ authorization still require an attended check.
 `src/midi_transport.rs` owns the concrete
 `midir::MidiOutputConnection` and `MidiInputConnection<Decoder>` lifetimes.
 Windows WinMM connects to exactly one input and exactly one output named
-`S4 MK3 Bridge BLOOP`, or `LoopBe Internal MIDI` for the explicitly selected
+`Traktor S4 MK3 Bridge (BLOOP)`, or `LoopBe Internal MIDI` for the explicitly selected
 legacy backend. Zero or ambiguous matches fail with direction and
 candidate identities. Open the receive callback before exposing the send port
 or reporting readiness. Close every acquired handle on partial failure.
@@ -128,7 +128,7 @@ the new flag. Unmanaged stdin EOF retains current behavior.
 
 Native names remain `S4 MK3 MIDI` (minimal), `S4 MK3 MIDI Full` (full,
 both directions), and `S4 MK3 Bridge.djayMidiMapping`. Windows full mapping
-is `S4 MK3 Bridge Windows.djayMidiMapping`, endpoint `S4 MK3 Bridge BLOOP`
+is `S4 MK3 Bridge Windows.djayMidiMapping`, endpoint `Traktor S4 MK3 Bridge (BLOOP)`
 (`LoopBe Internal MIDI` only for an explicit LoopBe export).
 Do not install the full mapping as a claim of minimal-profile equivalence:
 minimal faders have different channels. Generator output stays create-new-only
