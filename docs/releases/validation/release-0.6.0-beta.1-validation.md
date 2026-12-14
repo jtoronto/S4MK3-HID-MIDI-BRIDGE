@@ -1,6 +1,7 @@
 # 0.6.0-beta.1 release preparation — 2026-12-13
 
-Windows refreshed 2026-12-14 from `1d42563` plus the MIDI startup changes.
+Windows rebuilt 2026-12-14 from `4430cfc` with the MIDI startup changes
+and the updated OSC loop refresh explanation.
 The Mac downloads retain the previous profile-aligned build. Build 10,
 numeric version 0.6.0, release ID `0.6.0-beta.1`. No tag or publication.
 The download set in `dist/release-0.6.0-beta.1/` has five files in the
@@ -10,13 +11,18 @@ platform folders and one shared `SHA256SUMS` for their download names.
 | --- | --- |
 | `S4-MK3-Bridge-0.6.0-beta.1-macOS-Apple-Silicon.dmg` | `0a652504d148c470bf3d4189ea785a905c6611894c5077a6d49491334cadf241` |
 | `S4-MK3-Bridge-0.6.0-beta.1-macOS-Apple-Silicon.zip` | `15ba51459e31e4f2249b280147569a8ee5e970cef02322d3b15e80f5f7b7221d` |
-| `S4-MK3-Bridge-0.6.0-beta.1-win-x64-Setup.exe` | `56c4485abc689fa5e0480785bfd96a2e9e33ab649b2cf94ccde5aa593dda9da2` |
-| `S4-MK3-Bridge-0.6.0-beta.1-win-x64.zip` | `ee8ef548e9b090433ce0898729b4c0776f7cfb8fd0c28e8b52f54d0782ca3d59` |
-| `S4-MK3-Bridge-0.6.0-beta.1-win-x64-source.tar.gz` | `3333b4effa20eba252fab4eaedbcf54cad4b57c5e18f8bdb3b0e62aa1467207d` |
+| `S4-MK3-Bridge-0.6.0-beta.1-win-x64-Setup.exe` | `ae7be9a66a62551650c892fba17dcbcc9b66acfa035c9b00fd6adf457d52852e` |
+| `S4-MK3-Bridge-0.6.0-beta.1-win-x64.zip` | `cfd16fbdddaa4b8dd9ba4a5fac0ad07728314d2be57fa5e4a0f09134949b4f73` |
+| `S4-MK3-Bridge-0.6.0-beta.1-win-x64-source.tar.gz` | `ac1b49d6b08445e213cbf743806bc5bda7d3e8368a070f4e522038ee3b1c1c61` |
 
 ## Checks
 
-- Rust 1.88.0: formatting, strict all-target/all-feature Clippy, locked
+- OSC wording rebuild: only `BridgeTab.cs` differed among the 403 project
+  inputs. The extracted source matched `4430cfc`, and the compiled
+  `S4Bridge.dll` contained the complete help text. Only that DLL, its PDB
+  and the Rust license inventory changed among the 627 runtime entries.
+- Earlier release checks (not repeated for the wording rebuild):
+  Rust 1.88.0 formatting, strict all-target/all-feature Clippy, locked
   all-target build and 834 tests passed. Swift: 99 passed. Windows host
   on macOS: 161 passed, plus five probe tests, four real generator exports, 53 packager
   tests and build-script argument checks. Both platforms' djay 6 mapping
