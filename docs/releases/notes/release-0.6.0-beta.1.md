@@ -31,6 +31,12 @@ under their existing names.
 reimport the mapping if it used **S4 MK3 Bridge BLOOP**. The new device
 has a different name. Keep the old file and save the new one alongside it.
 
+**Restarting the bridge with djay open?** On Windows, the full controller
+profile now listens for MIDI feedback earlier so the S4 is less likely to
+miss the initial PLAY and FX light updates. This applies to both Direct HID
+and NI Bridge. If the lights still don’t match, leave the bridge running
+and reopen djay once **Bridge: ready** appears.
+
 The bridge checks installed mappings for missing controls and feedback.
 It can’t see which mapping you selected inside djay. On Windows, **Install**
 now opens Save As instead of keeping a hidden copy. **Export** saves without
