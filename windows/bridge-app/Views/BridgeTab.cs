@@ -93,10 +93,11 @@ internal sealed partial class SettingsView
         {
             operation.Add(UiTheme.Text("NI Bridge uses all controls and runs until Stop or Quit.", true));
         }
-        djayProfile = fields.Choice("Djay profile", run.Djay6Assignable ? "djay 6" : "djay 5",
-            ["djay 5", "djay 6"], value => run.Djay6Assignable = value == "djay 6");
+        var djay6Profile = DjayMapping.Configuration;
+        djayProfile = fields.Choice("Djay profile", run.Djay6Assignable ? djay6Profile : DjayMapping.Djay5Profile,
+            [DjayMapping.Djay5Profile, djay6Profile], value => run.Djay6Assignable = value == djay6Profile);
         operation.Add(djayProfile);
-        operation.Add(UiTheme.Text("Stop before changing djay profile. This selects the full mapping to export in either mode.", true));
+        operation.Add(UiTheme.Text("For djay 6, choose the versioned Traktor Kontrol S4 MK3 Bridge profile. Stop the bridge before switching profiles.", true));
         loopRefresh = fields.Toggle("Refresh loop lengths at startup (Experimental)", run.OscLoopRefresh,
             v => run.OscLoopRefresh = v);
         djayOptions = UiTheme.SectionView("djay 6",

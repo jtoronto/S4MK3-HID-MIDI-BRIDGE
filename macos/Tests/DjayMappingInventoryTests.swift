@@ -71,7 +71,16 @@ final class DjayMappingInventoryTests: XCTestCase {
         let model = try BridgeController(resourceURL: root, supportURL: root.appendingPathComponent("Support"),
                                          mappingDirectory: directory)
         await model.waitForMappingStatus()
+        XCTAssertEqual(model.mappingStatus, .missing)
+        model.run.profile = .full
+        await model.waitForMappingStatus()
         XCTAssertEqual(model.mappingStatus, .compatible)
+        try model.save()
+        let restored = try BridgeController(resourceURL: root, supportURL: model.supportURL,
+                                            mappingDirectory: directory)
+        await restored.waitForMappingStatus()
+        XCTAssertEqual(restored.run.profile, .full)
+        XCTAssertEqual(restored.mappingStatus, .compatible)
         model.run.profile = .assignableFX
         await model.waitForMappingStatus()
         XCTAssertEqual(model.mappingStatus, .missing)

@@ -15,7 +15,7 @@ final class NIBridgeTests: XCTestCase {
         XCTAssertEqual(settings.oscLoopPort, 19100)
     }
 
-    func testAssignableTrialEnablesScreensOnlyAfterChildReadiness() async throws {
+    func testDefaultDjay6ProfileEnablesScreensOnlyAfterChildReadiness() async throws {
         let model = try makeScreenController(self, agent: TestNIHardwareAgent())
         let script = """
         #!/bin/sh
@@ -29,7 +29,6 @@ final class NIBridgeTests: XCTestCase {
         """
         try Data(script.utf8).write(to: model.executableURL)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: model.executableURL.path)
-        model.run.profile = .assignableFX
         model.run.limitDuration = true
         model.run.oscLoopFeedback = true
         model.run.fxRetargetTakeover = true

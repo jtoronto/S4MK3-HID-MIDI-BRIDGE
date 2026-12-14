@@ -21,9 +21,11 @@ fn windows_export_is_offline_and_preserves_existing_destination() -> anyhow::Res
     let result = (|| -> anyhow::Result<()> {
         for (backend, endpoint, assignable) in [
             ("loopbe", "LoopBe Internal MIDI", false),
-            ("bloop", "S4 MK3 Bridge BLOOP", false),
-            ("bloop", "S4 MK3 Bridge BLOOP", true),
+            ("bloop", "Traktor S4 MK3 Bridge (BLOOP)", false),
+            ("bloop", "Traktor S4 MK3 Bridge (BLOOP)", true),
         ] {
+            // WinMM's 32 UTF-16 code units include the terminating NUL.
+            assert!(endpoint.encode_utf16().count() < 32);
             let path = directory.join(format!("{backend}-{assignable}.djayMidiMapping"));
             let run = || {
                 Command::new(executable())

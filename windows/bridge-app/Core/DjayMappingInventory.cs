@@ -33,6 +33,7 @@ public static class DjayMappingInventory
                 Mapping mapping;
                 try { mapping = Read(path); }
                 catch (Exception ex) when (IsReadError(ex)) { unreadable = true; continue; }
+                if (mapping.Endpoint == BloopEndpoint.PreviousPortName) incomplete = true;
                 if (mapping.Endpoint != BloopEndpoint.PortName) continue;
                 if (mapping.Bindings is { } found && required.Controls.IsSubsetOf(found.Controls) &&
                     required.Outputs.IsSubsetOf(found.Outputs))

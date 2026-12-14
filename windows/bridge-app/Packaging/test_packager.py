@@ -321,14 +321,14 @@ def test_package_rejects_invalid_wire_addresses(
     assert not (inputs["app"] / "runtime-manifest.json").exists()
 
 
-@pytest.mark.parametrize("endpoint", ["LoopBe Internal MIDI", "Unrelated MIDI"])
+@pytest.mark.parametrize("endpoint", ["LoopBe Internal MIDI", "Unrelated MIDI", "S4 MK3 Bridge BLOOP"])
 def test_package_rejects_foreign_mapping_despite_matching_decoy(
     packager: tuple[str, Path], inputs: dict[str, Path], endpoint: str
 ) -> None:
     mapping = inputs["app"] / "Resources" / "S4 MK3 Bridge Windows.djayMidiMapping"
     mapping.write_text(
         f"<plist><dict><key>endpointName</key><string>{endpoint}</string>"
-        "<key>decoy</key><string>S4 MK3 Bridge BLOOP</string></dict></plist>",
+        "<key>decoy</key><string>Traktor S4 MK3 Bridge (BLOOP)</string></dict></plist>",
         encoding="utf-8",
     )
     result = run_packager(packager, inputs, "", engine_inventory_path="")

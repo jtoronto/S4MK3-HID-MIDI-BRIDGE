@@ -67,6 +67,11 @@ final class BridgeTests: XCTestCase {
         let tensionPath = URL(fileURLWithPath: "/tmp/Tension config with spaces.json")
         var settings = RunPreferences()
         XCTAssertEqual(settings.arguments(ledURL: path, jogURL: jogPath, tensionURL: tensionPath), [
+            "--midi", "full", "--djay6-assignable", "--screen-control-stdin", "--screens", "--led-config", path.path,
+            "--jog-config", jogPath.path, "--tension-config", tensionPath.path, "--until-stopped"
+        ])
+        settings.profile = .full
+        XCTAssertEqual(settings.arguments(ledURL: path, jogURL: jogPath, tensionURL: tensionPath), [
             "--midi", "full", "--screen-control-stdin", "--screens", "--led-config", path.path,
             "--jog-config", jogPath.path, "--tension-config", tensionPath.path, "--until-stopped"
         ])
@@ -192,6 +197,7 @@ final class BridgeTests: XCTestCase {
         let fixture = try makeFixture()
         let support = fixture.appendingPathComponent("support")
         let model = try testController(resourceURL: fixture, supportURL: support)
+        model.run.profile = .full
         model.run.logLevel = "debug"
         model.startMotorDiagnosticCapture()
         let url = try XCTUnwrap(model.motorDiagnosticURL)
@@ -264,6 +270,7 @@ final class BridgeTests: XCTestCase {
         try Data(script.utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         let model = try testController(resourceURL: fixture, supportURL: fixture.appendingPathComponent("support"))
+        model.run.profile = .full
         model.run.logLevel = "debug"
         let firstReady = expectation(description: "first launched receipt reached the app")
         let replacementReady = expectation(description: "replacement launched with saved jog settings")
@@ -401,6 +408,7 @@ final class BridgeTests: XCTestCase {
         try Data(script.utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         let model = try testController(resourceURL: fixture, supportURL: fixture.appendingPathComponent("support"))
+        model.run.profile = .full
         let ready = expectation(description: "child installed its signal handler and opened the FIFO")
         let exited = expectation(description: "child acknowledged SIGINT and exited")
         var didSignalReady = false
@@ -1187,6 +1195,7 @@ final class BridgeTests: XCTestCase {
         try Data(script.utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         let model = try testController(resourceURL: fixture, supportURL: fixture.appendingPathComponent("support"))
+        model.run.profile = .full
         let ready = expectation(description: "helper read first saved tension and installed signal handler")
         let restarted = expectation(description: "restarted helper read updated saved tension")
         let stopped = expectation(description: "restarted helper exited after final stop")
@@ -1345,6 +1354,7 @@ final class BridgeTests: XCTestCase {
         model.jog.scratchSpeed = 3.5
         model.jog.pitchBendReaction = 42
         model.tension.tension = 85
+        model.run.profile = .full
         let destination = fixture.appendingPathComponent("S4 MK3 Bridge.djayMidiMapping")
         try Data("OLD-MAPPING".utf8).write(to: destination)
         try await model.exportMapping(to: destination)

@@ -32,6 +32,20 @@ internal static class MappingInventoryTests
 
     public static void Register(List<(string, Func<Task>)> tests)
     {
+        Check.Add(tests, "old BLOOP mapping needs a fresh import even with matching controls", () =>
+        {
+            using var f = new Fixture();
+            var directory = f.PathFor("mappings");
+            Directory.CreateDirectory(directory);
+            var reference = Write(f, "reference", Mapping(BloopEndpoint.PortName));
+            var previous = Path.Combine(directory, "Custom.djayMidiMapping");
+            var original = Mapping("S4 MK3 Bridge BLOOP");
+            File.WriteAllText(previous, original);
+            Check.Equal(MappingStatus.Incomplete, DjayMappingInventory.Check(directory, reference));
+            File.Copy(reference, Path.Combine(directory, "New.djayMidiMapping"));
+            Check.Equal(MappingStatus.Compatible, DjayMappingInventory.Check(directory, reference));
+            Check.Equal(original, File.ReadAllText(previous));
+        });
         Check.Add(tests, "inventory prioritizes compatible bindings and preserves installed files", () =>
         {
             using var f = new Fixture();

@@ -10,6 +10,7 @@ public static class DjayMapping
     private static readonly string Release = typeof(DjayMapping).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2)[0];
     public static string Configuration => $"Traktor Kontrol S4 MK3 Bridge {Release}";
+    public const string Djay5Profile = "Djay 5 — Full controller + LED feedback";
     public static string FileName(bool assignable) => assignable
         ? "S4 MK3 Bridge Windows djay 6.djayMidiMapping" : "S4 MK3 Bridge Windows.djayMidiMapping";
 

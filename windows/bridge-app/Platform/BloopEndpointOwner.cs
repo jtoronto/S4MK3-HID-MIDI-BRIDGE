@@ -69,7 +69,10 @@ public sealed class BloopEndpointOwner(string root) : IBloopEndpointOwner
         var receipt = JsonSerializer.Deserialize<Receipt>(File.ReadAllText(path))
             ?? throw new InvalidDataException("The BLOOP ownership receipt is empty.");
         if (receipt.Version != 1 || receipt.AssociationId == Guid.Empty ||
-            receipt.Name != BloopEndpoint.PortName || receipt.Description != Description ||
+            // An interrupted upgrade can leave a receipt for the old friendly name.
+            // Cleanup still requires the live entry to match that exact receipt.
+            receipt.Name is not (BloopEndpoint.PortName or BloopEndpoint.PreviousPortName) ||
+            receipt.Description != Description ||
             receipt.UniqueId != BloopEndpoint.UniqueId || receipt.HostPid <= 0 ||
             receipt.HostStartUtc.Kind != DateTimeKind.Utc || receipt.HostStartUtc == default ||
             (receipt.WorkerPid.HasValue != receipt.WorkerStartUtc.HasValue) ||

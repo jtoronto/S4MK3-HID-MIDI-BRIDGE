@@ -6,7 +6,8 @@ use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnec
 use serde::Serialize;
 
 pub const LOOPBE_PORT: &str = "LoopBe Internal MIDI";
-pub const BLOOP_PORT: &str = "S4 MK3 Bridge BLOOP";
+// WinMM must expose the complete name for exact input and output matching.
+pub const BLOOP_PORT: &str = "Traktor S4 MK3 Bridge (BLOOP)";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum, Serialize)]
 #[serde(rename_all = "kebab-case")]

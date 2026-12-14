@@ -38,7 +38,7 @@ enum BridgeProfile: String, Codable, CaseIterable {
 
 struct RunPreferences: Codable, Equatable {
     var mode: BridgeMode = .direct
-    var profile: BridgeProfile = .full
+    var profile: BridgeProfile = .assignableFX
     var limitDuration = false
     var durationSeconds = 3600
     var rawReports = false

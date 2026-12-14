@@ -56,10 +56,10 @@ internal static class ControlTests
             try
             {
                 var profile = FindCombo(view.BuiltTabs[0], "Djay profile");
-                Check.Equal("djay 6", profile.SelectedItem);
-                profile.SelectedItem = "djay 5";
+                Check.Equal(DjayMapping.Configuration, profile.SelectedItem);
+                profile.SelectedItem = "Djay 5 — Full controller + LED feedback";
                 Check.True(!host.Store.Editor.Run.Djay6Assignable);
-                profile.SelectedItem = "djay 6";
+                profile.SelectedItem = DjayMapping.Configuration;
                 Check.True(host.Store.Editor.Run.Djay6Assignable);
                 var refresh = FindCheck(view.BuiltTabs[0], "Refresh loop lengths at startup (Experimental)");
                 Check.True(!refresh.IsEnabled && refresh.IsChecked == false);
@@ -68,7 +68,7 @@ internal static class ControlTests
                 FindCombo(view.BuiltTabs[3], "First color").SelectedItem = "red";
                 FindCombo(view.BuiltTabs[0], "Bridge mode").SelectedItem = "NI Bridge";
                 Check.Equal(BridgeMode.NiBridge, host.SelectedMode);
-                Check.Equal("djay 6", FindCombo(view.BuiltTabs[0], "Djay profile").SelectedItem);
+                Check.Equal(DjayMapping.Configuration, FindCombo(view.BuiltTabs[0], "Djay profile").SelectedItem);
                 Check.Equal("red", FindCombo(view.BuiltTabs[3], "First color").SelectedItem);
                 Check.True(!view.BuiltTabs[3].GetLogicalDescendants().OfType<CheckBox>()
                     .Any(b => Equals(b.Content, "Flash whole ring during loops")));
